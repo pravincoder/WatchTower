@@ -1,0 +1,10 @@
+# Compiled binaries
+engine/sentinel
+engine/sentinel.exe
+*.out
+*.test
+
+# OS / Editor
+.DS_Store
+.vscode/
+.idea/

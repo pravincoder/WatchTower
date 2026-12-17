@@ -1,0 +1,156 @@
+package rules
+
+import (
+	"os"
+	"path/filepath"
+	"runtime"
+	"sort"
+	"strings"
+	"sync"
+
+	"github.com/pravincoder/sentinel-vscode/engine/internal/model"
+	"github.com/pravincoder/sentinel-vscode/engine/internal/parser"
+)
+
+// Rule defines a deterministic static analysis check over a parsed file.
+type Rule interface {
+	ID() string
+	Evaluate(pf *parser.ParsedFile) ([]model.Diagnostic, error)
+}
+
+// Engine runs a set of Rules concurrently across workspace files.
+type Engine struct {
+	rules   []Rule
+	workers int
+}
+
+// NewEngine creates an Engine with the given rules and a bounded worker pool
+// sized to runtime.NumCPU().
+func NewEngine(rules []Rule) *Engine {
+	workers := runtime.NumCPU()
+	if workers < 1 {
+		workers = 1
+	}
+	return &Engine{
+		rules:   rules,
+		workers: workers,
+	}
+}
+
+// NewDefaultEngine creates an Engine configured with all built-in Sentinel rules.
+func NewDefaultEngine() *Engine {
+	return NewEngine(DefaultRules())
+}
+
+// DefaultRules returns all 6 built-in Sentinel AST and secret-scanning rules.
+func DefaultRules() []Rule {
+	return []Rule{
+		&SecSecretsRule{},
+		&SecDeserRule{},
+		&SecSQLiRule{},
+		&AIPromptRule{},
+		&MLLeakageRule{},
+		&MLNoGradRule{},
+	}
+}
+
+type fileResult struct {
+	diagnostics []model.Diagnostic
+	err         error
+}
+
+// ScanFiles evaluates all rules across the provided file paths in parallel
+// and returns diagnostics sorted deterministically by FilePath and Range.Start.Line.
+func (e *Engine) ScanFiles(paths []string) ([]model.Diagnostic, error) {
+	if len(paths) == 0 {
+		return []model.Diagnostic{}, nil
+	}
+
+	pathCh := make(chan string, len(paths))
+	resCh := make(chan fileResult, len(paths))
+
+	var wg sync.WaitGroup
+	numWorkers := e.workers
+	if len(paths) < numWorkers {
+		numWorkers = len(paths)
+	}
+
+	for i := 0; i < numWorkers; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for path := range pathCh {
+				diags, err := e.scanFile(path)
+				resCh <- fileResult{diagnostics: diags, err: err}
+			}
+		}()
+	}
+
+	for _, p := range paths {
+		pathCh <- p
+	}
+	close(pathCh)
+
+	wg.Wait()
+	close(resCh)
+
+	all := make([]model.Diagnostic, 0)
+	for res := range resCh {
+		if res.err != nil {
+			return nil, res.err
+		}
+		all = append(all, res.diagnostics...)
+	}
+
+	sort.Slice(all, func(i, j int) bool {
+		if all[i].FilePath != all[j].FilePath {
+			return all[i].FilePath < all[j].FilePath
+		}
+		if all[i].Range.Start.Line != all[j].Range.Start.Line {
+			return all[i].Range.Start.Line < all[j].Range.Start.Line
+		}
+		if all[i].Range.Start.Column != all[j].Range.Start.Column {
+			return all[i].Range.Start.Column < all[j].Range.Start.Column
+		}
+		return all[i].RuleID < all[j].RuleID
+	})
+
+	return all, nil
+}
+
+func (e *Engine) scanFile(path string) ([]model.Diagnostic, error) {
+	src, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	return e.ScanBytes(path, src)
+}
+
+// ScanBytes evaluates all rules against an in-memory file buffer.
+func (e *Engine) ScanBytes(path string, src []byte) ([]model.Diagnostic, error) {
+	var pf *parser.ParsedFile
+	var err error
+	base := filepath.Base(path)
+	if strings.HasPrefix(base, ".env") {
+		pf = &parser.ParsedFile{
+			Path:   path,
+			Source: src,
+		}
+	} else {
+		pf, err = parser.ParsePythonFile(path, src)
+		if err != nil {
+			return nil, err
+		}
+		defer pf.Close()
+	}
+
+	var diags []model.Diagnostic
+	for _, r := range e.rules {
+		found, err := r.Evaluate(pf)
+		if err != nil {
+			return nil, err
+		}
+		diags = append(diags, found...)
+	}
+	return diags, nil
+}
