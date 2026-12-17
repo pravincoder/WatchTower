@@ -52,3 +52,29 @@ func TestEngineRules(t *testing.T) {
 		})
 	}
 }
+
+func TestSentinelIgnoreComments(t *testing.T) {
+	eng := NewDefaultEngine()
+	src := []byte(`import pickle
+
+# sentinel-ignore
+OPENAI_API_KEY = "sk-proj-1234567890abcdef1234567890abcdef"
+
+def load_data(b):
+    return pickle.loads(b)  # sentinel-ignore: SEC-002
+
+def other_load(b):
+    return pickle.loads(b)
+`)
+
+	diags, err := eng.ScanBytes("sample.py", src)
+	if err != nil {
+		t.Fatalf("ScanBytes failed: %v", err)
+	}
+	if len(diags) != 1 {
+		t.Fatalf("expected 1 remaining diagnostic (other_load), got %d: %+v", len(diags), diags)
+	}
+	if diags[0].RuleID != "SEC-002" || diags[0].Range.Start.Line != 9 {
+		t.Fatalf("unexpected remaining diagnostic: %+v", diags[0])
+	}
+}

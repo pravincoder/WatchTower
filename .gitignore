@@ -4,6 +4,12 @@ engine/sentinel.exe
 *.out
 *.test
 
+# VS Code extension build & dependencies
+extension/node_modules/
+extension/out/
+extension/bin/
+extension/*.vsix
+
 # OS / Editor
 .DS_Store
 .vscode/

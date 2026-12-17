@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 )
 
 // Conn handles Content-Length framed JSON-RPC 2.0 messages over an io.Reader and io.Writer.
@@ -15,6 +16,7 @@ type Conn struct {
 	reader  *bufio.Reader
 	writer  io.Writer
 	writeMu sync.Mutex
+	nextID  atomic.Int64
 }
 
 // NewConn creates a Conn wrapping r and w.
@@ -71,22 +73,22 @@ func (c *Conn) ReadMessage() (*RPCMessage, error) {
 
 // SendResponse sends a JSON-RPC 2.0 response with the given ID and result.
 func (c *Conn) SendResponse(id *json.RawMessage, result any) error {
-	msg := RPCMessage{
+	msg := RPCResponse{
 		JSONRPC: "2.0",
 		ID:      id,
 		Result:  result,
 	}
-	return c.writeMessage(msg)
+	return c.writeJSON(msg)
 }
 
 // SendError sends a JSON-RPC 2.0 error response with the given ID and error.
 func (c *Conn) SendError(id *json.RawMessage, rpcErr *RPCError) error {
-	msg := RPCMessage{
+	msg := RPCErrorResponse{
 		JSONRPC: "2.0",
 		ID:      id,
 		Error:   rpcErr,
 	}
-	return c.writeMessage(msg)
+	return c.writeJSON(msg)
 }
 
 // SendNotification sends a JSON-RPC 2.0 notification (no ID).
@@ -100,13 +102,33 @@ func (c *Conn) SendNotification(method string, params any) error {
 		Method:  method,
 		Params:  rawParams,
 	}
-	return c.writeMessage(msg)
+	return c.writeJSON(msg)
+}
+
+// SendRequest sends a JSON-RPC 2.0 server-to-client request with a unique numeric ID.
+func (c *Conn) SendRequest(method string, params any) error {
+	rawParams, err := json.Marshal(params)
+	if err != nil {
+		return fmt.Errorf("marshal request params: %w", err)
+	}
+	id := json.RawMessage(strconv.FormatInt(c.nextID.Add(1), 10))
+	msg := RPCMessage{
+		JSONRPC: "2.0",
+		ID:      &id,
+		Method:  method,
+		Params:  rawParams,
+	}
+	return c.writeJSON(msg)
 }
 
 func (c *Conn) writeMessage(msg RPCMessage) error {
-	payload, err := json.Marshal(msg)
+	return c.writeJSON(msg)
+}
+
+func (c *Conn) writeJSON(v any) error {
+	payload, err := json.Marshal(v)
 	if err != nil {
-		return fmt.Errorf("marshal RPCMessage: %w", err)
+		return fmt.Errorf("marshal JSON-RPC message: %w", err)
 	}
 
 	header := fmt.Sprintf("Content-Length: %d\r\n\r\n", len(payload))

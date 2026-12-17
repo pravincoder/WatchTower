@@ -1,0 +1,184 @@
+{
+  "name": "watchtower",
+  "displayName": "Watchtower",
+  "description": "Local-first AST security, AI hygiene, and ML leakage linter powered by Tree-sitter and Go.",
+  "version": "0.1.0",
+  "publisher": "pravincoder",
+  "license": "MIT",
+  "icon": "resources/watchtower-logo.png",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/pravincoder/code-assist"
+  },
+  "keywords": [
+    "security",
+    "python",
+    "ai",
+    "ml",
+    "linter",
+    "tree-sitter",
+    "sast"
+  ],
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Linters",
+    "Programming Languages"
+  ],
+  "activationEvents": [
+    "onLanguage:python",
+    "onStartupFinished"
+  ],
+  "main": "./out/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "sentinel.restartServer",
+        "title": "Watchtower: Restart Analysis Engine",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "sentinel.showProblems",
+        "title": "Watchtower: Show Problems",
+        "icon": "$(list-flat)"
+      },
+      {
+        "command": "sentinel.openFlagsPanel",
+        "title": "Watchtower: Open Security Flags Panel"
+      },
+      {
+        "command": "sentinel.runAIDeepScan",
+        "title": "Watchtower: Run AI Deep Scan on Current File",
+        "icon": "$(sparkle)"
+      },
+      {
+        "command": "sentinel.configureAI",
+        "title": "Watchtower: Configure AI Provider & Model",
+        "icon": "$(gear)"
+      },
+      {
+        "command": "sentinel.toggleAnalysis",
+        "title": "Watchtower: Toggle Security Analysis On/Off"
+      },
+      {
+        "command": "sentinel.toggleFloatingControl",
+        "title": "Watchtower: Toggle Floating Control",
+        "icon": "$(eye)"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "sentinel.toggleFloatingControl",
+          "when": "resourceLangId == python || resourceFilename =~ /^\\.env/",
+          "group": "navigation@1"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "sentinel.runAIDeepScan",
+          "when": "view == sentinel.flagsView",
+          "group": "navigation@1"
+        },
+        {
+          "command": "sentinel.configureAI",
+          "when": "view == sentinel.flagsView",
+          "group": "navigation@2"
+        },
+        {
+          "command": "sentinel.showProblems",
+          "when": "view == sentinel.flagsView",
+          "group": "navigation@3"
+        },
+        {
+          "command": "sentinel.restartServer",
+          "when": "view == sentinel.flagsView",
+          "group": "navigation@4"
+        }
+      ]
+    },
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "sentinel",
+          "title": "Watchtower",
+          "icon": "resources/watchtower-icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "sentinel": [
+        {
+          "type": "webview",
+          "id": "sentinel.flagsView",
+          "name": "Watchtower"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Watchtower",
+      "properties": {
+        "sentinel.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable or pause real-time Sentinel AST and AI security analysis."
+        },
+        "sentinel.binaryPath": {
+          "type": "string",
+          "default": "",
+          "description": "Optional custom path to the sentinel Go binary. Leave empty to use the bundled engine binary."
+        },
+        "sentinel.ai.provider": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "openai_compat",
+            "claude-cli",
+            "codex-cli",
+            "gemini-cli"
+          ],
+          "default": "auto",
+          "description": "AI fix provider: auto-detects installed CLI agents (claude, codex, gemini) or falls back to OpenAI-compatible API."
+        },
+        "sentinel.ai.baseUrl": {
+          "type": "string",
+          "default": "http://localhost:11434/v1",
+          "description": "Base URL for OpenAI-compatible chat completions API (Ollama, LM Studio, vLLM, OpenAI, OpenRouter, Groq)."
+        },
+        "sentinel.ai.model": {
+          "type": "string",
+          "default": "qwen2.5-coder:7b",
+          "description": "Model identifier for OpenAI-compatible API requests."
+        },
+        "sentinel.ai.apiKey": {
+          "type": "string",
+          "default": "",
+          "description": "Optional API key for hosted OpenAI-compatible providers (leave empty for local Ollama/LM Studio)."
+        },
+        "sentinel.ai.deepScan": {
+          "type": "string",
+          "enum": [
+            "onSave",
+            "manual",
+            "off"
+          ],
+          "default": "onSave",
+          "description": "When to run dynamic AI/LLM deep security & logic audits (SHA-256 cached per file)."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./"
+  },
+  "dependencies": {
+    "vscode-languageclient": "^9.0.1"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "@types/vscode": "^1.85.0",
+    "typescript": "^5.3.0"
+  }
+}

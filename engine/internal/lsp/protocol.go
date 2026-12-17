@@ -23,15 +23,36 @@ type RPCMessage struct {
 	Error   *RPCError        `json:"error,omitempty"`
 }
 
+// RPCResponse represents a JSON-RPC 2.0 success response where Result is always serialized.
+type RPCResponse struct {
+	JSONRPC string           `json:"jsonrpc"`
+	ID      *json.RawMessage `json:"id"`
+	Result  any              `json:"result"`
+}
+
+// RPCErrorResponse represents a JSON-RPC 2.0 error response.
+type RPCErrorResponse struct {
+	JSONRPC string           `json:"jsonrpc"`
+	ID      *json.RawMessage `json:"id"`
+	Error   *RPCError        `json:"error"`
+}
+
 // InitializeParams captures the client initialization parameters.
 type InitializeParams struct {
 	ProcessID int    `json:"processId,omitempty"`
 	RootURI   string `json:"rootUri,omitempty"`
 }
 
+// ExecuteCommandOptions advertises commands supported by the server.
+type ExecuteCommandOptions struct {
+	Commands []string `json:"commands"`
+}
+
 // ServerCapabilities advertises the LSP capabilities supported by Sentinel.
 type ServerCapabilities struct {
-	TextDocumentSync int `json:"textDocumentSync"`
+	TextDocumentSync       int                    `json:"textDocumentSync"`
+	CodeActionProvider     bool                   `json:"codeActionProvider,omitempty"`
+	ExecuteCommandProvider *ExecuteCommandOptions `json:"executeCommandProvider,omitempty"`
 }
 
 // InitializeResult is returned in response to the initialize request.
@@ -86,13 +107,7 @@ type DidCloseTextDocumentParams struct {
 }
 
 // LSPDiagnostic represents a diagnostic in the Language Server Protocol format.
-type LSPDiagnostic struct {
-	Range    model.Range `json:"range"`
-	Severity int         `json:"severity"`
-	Code     string      `json:"code,omitempty"`
-	Source   string      `json:"source,omitempty"`
-	Message  string      `json:"message"`
-}
+type LSPDiagnostic = model.LSPDiagnostic
 
 // PublishDiagnosticsParams is the payload for textDocument/publishDiagnostics notifications.
 type PublishDiagnosticsParams struct {
@@ -100,12 +115,68 @@ type PublishDiagnosticsParams struct {
 	Diagnostics []LSPDiagnostic `json:"diagnostics"`
 }
 
+// TextEdit represents a textual edit applicable to a text document.
+type TextEdit = model.TextEdit
+
+// WorkspaceEdit represents changes to many resources managed in the workspace.
+type WorkspaceEdit = model.WorkspaceEdit
+
+// ApplyWorkspaceEditParams is sent by the server to request workspace/applyEdit.
+type ApplyWorkspaceEditParams struct {
+	Label string        `json:"label,omitempty"`
+	Edit  WorkspaceEdit `json:"edit"`
+}
+
+// ShowMessageParams is sent by the server for window/showMessage notifications.
+type ShowMessageParams struct {
+	Type    int    `json:"type"`
+	Message string `json:"message"`
+}
+
+// Command represents a reference to a command.
+type Command = model.Command
+
+// CodeActionContext contains additional diagnostic information about the context in which a code action is run.
+type CodeActionContext struct {
+	Diagnostics []LSPDiagnostic `json:"diagnostics"`
+}
+
+// CodeActionParams is sent by the client for textDocument/codeAction requests.
+type CodeActionParams struct {
+	TextDocument TextDocumentIdentifier `json:"textDocument"`
+	Range        model.LSPRange         `json:"range"`
+	Context      CodeActionContext      `json:"context"`
+}
+
+// CodeAction represents a change that can be performed in code.
+type CodeAction = model.CodeAction
+
+// ExecuteCommandParams is sent by the client for workspace/executeCommand requests.
+type ExecuteCommandParams struct {
+	Command   string            `json:"command"`
+	Arguments []json.RawMessage `json:"arguments,omitempty"`
+}
+
+// DidChangeConfigurationParams is sent by the client when configuration settings change.
+type DidChangeConfigurationParams struct {
+	Settings json.RawMessage `json:"settings"`
+}
+
 // ToLSPDiagnostics converts Sentinel model.Diagnostics into non-nil LSPDiagnostics.
 func ToLSPDiagnostics(diags []model.Diagnostic) []LSPDiagnostic {
 	out := make([]LSPDiagnostic, 0, len(diags))
 	for _, d := range diags {
 		out = append(out, LSPDiagnostic{
-			Range:    d.Range,
+			Range: model.LSPRange{
+				Start: model.LSPPosition{
+					Line:      d.Range.Start.Line,
+					Character: d.Range.Start.Column,
+				},
+				End: model.LSPPosition{
+					Line:      d.Range.End.Line,
+					Character: d.Range.End.Column,
+				},
+			},
 			Severity: mapSeverity(d.Severity),
 			Code:     d.RuleID,
 			Source:   "sentinel",

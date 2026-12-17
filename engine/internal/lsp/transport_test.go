@@ -4,9 +4,25 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"strings"
 	"sync"
 	"testing"
 )
+
+func TestSendNilResultIncludesResultNull(t *testing.T) {
+	var buf bytes.Buffer
+	conn := NewConn(&buf, &buf)
+
+	id := json.RawMessage(`2`)
+	if err := conn.SendResponse(&id, nil); err != nil {
+		t.Fatalf("SendResponse(nil) failed: %v", err)
+	}
+
+	out := buf.String()
+	if !strings.Contains(out, `"result":null`) {
+		t.Fatalf("expected \"result\":null in JSON-RPC response, got %q", out)
+	}
+}
 
 func TestTransportRoundTrip(t *testing.T) {
 	var buf bytes.Buffer

@@ -1,12 +1,13 @@
-# Sentinel (`code-assist`)
+# Watchtower (`code-assist`)
 
-Deterministic, local-first AST security and AI/ML hygiene static analysis engine written in Go using [Tree-sitter](https://tree-sitter.github.io/tree-sitter/), with both a CLI scanner and a standard Language Server Protocol (LSP) server over `stdio`.
+Deterministic, local-first AST security and AI/ML hygiene static analysis engine written in Go using [Tree-sitter](https://tree-sitter.github.io/tree-sitter/), paired with the **Watchtower** VS Code extension (`v0.1.0`).
 
 ## Repository Structure
 
 ```
 code-assist/
 ├── engine/      # Go static analysis engine, Tree-sitter wrapper, AST rules, CLI & LSP server
+├── extension/   # Watchtower TypeScript VS Code extension (LSP client, Flags sidebar, AI setup)
 └── testdata/    # Vulnerable and clean Python fixtures for rule verification
 ```
 

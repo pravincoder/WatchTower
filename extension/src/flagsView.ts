@@ -1,0 +1,499 @@
+import * as vscode from 'vscode';
+
+export interface FlagItem {
+  tier: 'red' | 'yellow' | 'gray';
+  code: string;
+  line: number;
+  message: string;
+  explanation: string;
+  isAI: boolean;
+}
+
+export interface AIScanState {
+  status: 'idle' | 'scanning' | 'done' | 'error';
+  count?: number;
+  model?: string;
+  message?: string;
+}
+
+const RULE_EXPLANATIONS: Record<string, string> = {
+  'SEC-001': 'Exposed secrets or .env files can be harvested from source control. Move credentials to environment variables.',
+  'SEC-002': 'Untrusted pickle/joblib/torch.load deserialization can execute arbitrary code. Use JSON or pass weights_only=True.',
+  'SEC-003': 'Interpolating or concatenating user input into SQL queries enables SQL injection. Use parameterized queries.',
+  'AI-001': 'Interpolating untrusted input into system prompts allows attackers to override model instructions (prompt injection).',
+  'ML-001': 'Fitting scalers/encoders before train_test_split leaks validation statistics into training (data leakage).',
+  'ML-002': 'Running PyTorch inference without torch.no_grad() or @torch.inference_mode() wastes memory and compute.',
+};
+
+export function getRuleExplanation(code: string, message: string): string {
+  if (RULE_EXPLANATIONS[code]) {
+    return RULE_EXPLANATIONS[code];
+  }
+  if (message.startsWith('[AI Audit]')) {
+    return 'Detected dynamically by the Sentinel AI/LLM deep audit. Review the dataflow and apply a targeted fix.';
+  }
+  return 'Review this finding in the Problems panel or trigger Quick Fix (Cmd+.) for automated remediation.';
+}
+
+export class SentinelFlagsViewProvider implements vscode.WebviewViewProvider {
+  public static readonly viewType = 'sentinel.flagsView';
+  private view?: vscode.WebviewView;
+  private activeFilter: 'all' | 'red' | 'yellow' | 'green' | 'gray' = 'all';
+  private expandedIndex: number | null = null;
+  private aiScanState: AIScanState = { status: 'idle' };
+
+  public setAIScanState(state: AIScanState): void {
+    this.aiScanState = state;
+    this.refresh();
+  }
+
+  public resolveWebviewView(webviewView: vscode.WebviewView): void {
+    this.view = webviewView;
+    webviewView.webview.options = { enableScripts: true };
+
+    webviewView.webview.onDidReceiveMessage(async (msg) => {
+      if (msg.type === 'filter') {
+        this.activeFilter = this.activeFilter === msg.tier ? 'all' : msg.tier;
+        this.expandedIndex = null;
+        this.refresh();
+      } else if (msg.type === 'toggleEnabled') {
+        await vscode.commands.executeCommand('sentinel.toggleAnalysis');
+      } else if (msg.type === 'jump' && typeof msg.line === 'number') {
+        if (typeof msg.idx === 'number') {
+          this.expandedIndex = this.expandedIndex === msg.idx ? null : msg.idx;
+          this.refresh();
+        }
+        const editor = vscode.window.activeTextEditor;
+        if (editor) {
+          const pos = new vscode.Position(msg.line, 0);
+          editor.selection = new vscode.Selection(pos, pos);
+          editor.revealRange(new vscode.Range(pos, pos), vscode.TextEditorRevealType.InCenter);
+        }
+      } else if (msg.type === 'fix' && typeof msg.line === 'number') {
+        const editor = vscode.window.activeTextEditor;
+        if (editor) {
+          const pos = new vscode.Position(msg.line, 0);
+          editor.selection = new vscode.Selection(pos, pos);
+          await vscode.commands.executeCommand('editor.action.quickFix');
+        }
+      } else if (msg.type === 'ignore' && typeof msg.line === 'number' && typeof msg.code === 'string') {
+        const editor = vscode.window.activeTextEditor;
+        if (editor) {
+          const lineText = editor.document.lineAt(msg.line).text;
+          const indent = lineText.slice(0, lineText.length - lineText.trimStart().length);
+          await editor.edit((eb) => {
+            eb.insert(new vscode.Position(msg.line, 0), `${indent}# sentinel-ignore: ${msg.code}\n`);
+          });
+        }
+      } else if (msg.type === 'setupAI') {
+        await vscode.commands.executeCommand('sentinel.configureAI');
+      }
+    });
+
+    this.refresh();
+  }
+
+  public refresh(): void {
+    if (!this.view) {
+      return;
+    }
+
+    const cfg = vscode.workspace.getConfiguration('sentinel');
+    const enabled = cfg.get<boolean>('enabled', true);
+    const provider = cfg.get<string>('ai.provider', 'auto');
+    const model = cfg.get<string>('ai.model', 'qwen2.5-coder:7b');
+
+    const editor = vscode.window.activeTextEditor;
+    const items: FlagItem[] = [];
+    let redCount = 0;
+    let yellowCount = 0;
+    let grayCount = 0;
+
+    if (enabled && editor) {
+      const diags = vscode.languages.getDiagnostics(editor.document.uri);
+      for (const d of diags) {
+        if (d.source !== 'sentinel') {
+          continue;
+        }
+        const code = typeof d.code === 'string' ? d.code : String(d.code ?? 'SENTINEL');
+        const tier = d.severity === vscode.DiagnosticSeverity.Error ? 'red' : 'yellow';
+        if (tier === 'red') {
+          redCount++;
+        } else {
+          yellowCount++;
+        }
+        items.push({
+          tier,
+          code,
+          line: d.range.start.line,
+          message: d.message,
+          explanation: getRuleExplanation(code, d.message),
+          isAI: d.message.startsWith('[AI Audit]'),
+        });
+      }
+
+      const lines = editor.document.getText().split('\n');
+      lines.forEach((lineText, idx) => {
+        if (lineText.includes('# sentinel-ignore')) {
+          grayCount++;
+          items.push({
+            tier: 'gray',
+            code: 'IGNORED',
+            line: idx,
+            message: lineText.trim(),
+            explanation: 'Suppressed inline via # sentinel-ignore.',
+            isAI: false,
+          });
+        }
+      });
+    }
+
+    const greenCount = enabled && editor && redCount === 0 && yellowCount === 0 ? 1 : 0;
+    const activeIssueCount = redCount + yellowCount;
+    this.view.badge =
+      enabled && activeIssueCount > 0
+        ? {
+            value: activeIssueCount,
+            tooltip: `${redCount} Critical/Error, ${yellowCount} Warning`,
+          }
+        : undefined;
+
+    const filtered =
+      this.activeFilter === 'all'
+        ? items
+        : this.activeFilter === 'green'
+          ? []
+          : items.filter((i) => i.tier === this.activeFilter);
+
+    this.view.webview.html = this.renderHtml(
+      { redCount, yellowCount, greenCount, grayCount },
+      filtered,
+      {
+        enabled,
+        providerLabel: provider === 'openai_compat' ? model : provider,
+        fileName: editor?.document.fileName ? editor.document.fileName.split('/').pop() ?? '' : 'No active file',
+      }
+    );
+  }
+
+  private renderHtml(
+    counts: { redCount: number; yellowCount: number; greenCount: number; grayCount: number },
+    items: FlagItem[],
+    meta: { enabled: boolean; providerLabel: string; fileName: string }
+  ): string {
+    const tiles = [
+      { id: 'red', count: counts.redCount, label: 'Critical', dot: '#e51400', aria: `${counts.redCount} critical or error flags` },
+      { id: 'yellow', count: counts.yellowCount, label: 'Warning', dot: '#cca700', aria: `${counts.yellowCount} warning flags` },
+      { id: 'green', count: counts.greenCount > 0 ? '✓' : '0', label: 'Clean', dot: '#28a745', aria: counts.greenCount > 0 ? 'File is clean' : 'Not clean' },
+      { id: 'gray', count: counts.grayCount, label: 'Muted', dot: '#888888', aria: `${counts.grayCount} muted items` },
+    ]
+      .map(
+        (t) => `
+      <button
+        class="tile ${this.activeFilter === t.id ? 'active' : ''}"
+        onclick="send('filter',{tier:'${t.id}'})"
+        aria-pressed="${this.activeFilter === t.id}"
+        aria-label="${t.aria}"
+      >
+        <span class="tile-top">
+          <span class="dot" style="background:${t.dot}"></span>
+          <span class="tile-count">${t.count}</span>
+        </span>
+        <span class="tile-label">${t.label}</span>
+      </button>`
+      )
+      .join('');
+
+    let aiNotice = '';
+    if (this.aiScanState.status === 'scanning') {
+      aiNotice = `<div class="notice info" role="status">Scanning with ${escapeHtml(this.aiScanState.model || meta.providerLabel)}…</div>`;
+    } else if (this.aiScanState.status === 'done') {
+      const n = this.aiScanState.count ?? 0;
+      aiNotice = `<div class="notice ok" role="status">AI Deep Scan: ${n} dynamic finding${n === 1 ? '' : 's'}</div>`;
+    } else if (this.aiScanState.status === 'error') {
+      aiNotice = `<div class="notice err" role="alert">AI Scan unavailable <button class="inline-link" onclick="send('setupAI',{})">Configure AI</button></div>`;
+    }
+
+    const listHtml = !meta.enabled
+      ? `<div class="empty">
+           <p>Security analysis is paused.</p>
+           <button class="btn-primary" onclick="send('toggleEnabled',{})">Resume Analysis</button>
+         </div>`
+      : items.length === 0
+        ? `<div class="empty">${
+            counts.greenCount > 0 ? 'No issues detected in this file.' : 'No findings in this category.'
+          }</div>`
+        : `<ul class="list" role="list">
+            ${items
+              .map((item, idx) => {
+                const expanded = this.expandedIndex === idx;
+                return `
+              <li class="row ${item.tier} ${expanded ? 'expanded' : ''}">
+                <div
+                  class="row-main"
+                  role="button"
+                  tabindex="0"
+                  aria-expanded="${expanded}"
+                  onclick="send('jump',{line:${item.line},idx:${idx}})"
+                  onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();send('jump',{line:${item.line},idx:${idx}});}"
+                >
+                  <span class="dot-sm ${item.tier}" aria-hidden="true"></span>
+                  <span class="row-code">${escapeHtml(item.code)}</span>
+                  ${item.isAI ? '<span class="ai-tag">AI</span>' : ''}
+                  <span class="row-msg">${escapeHtml(item.message)}</span>
+                  <span class="row-line">:${item.line + 1}</span>
+                </div>
+                ${
+                  expanded
+                    ? `<div class="row-detail">
+                         <p class="row-exp">${escapeHtml(item.explanation)}</p>
+                         ${
+                           item.tier !== 'gray'
+                             ? `<div class="row-actions">
+                                  <button class="btn-primary" onclick="send('fix',{line:${item.line}})">Quick Fix</button>
+                                  <button class="btn-ghost" onclick="send('ignore',{line:${item.line},code:'${escapeHtml(item.code)}'})">Mute Line</button>
+                                </div>`
+                             : ''
+                         }
+                       </div>`
+                    : ''
+                }
+              </li>`;
+              })
+              .join('')}
+          </ul>`;
+
+    return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<style>
+  * { box-sizing: border-box; }
+  body {
+    font-family: var(--vscode-font-family);
+    color: var(--vscode-foreground);
+    background: transparent;
+    margin: 0;
+    padding: 12px;
+    font-size: 12px;
+    line-height: 1.4;
+  }
+  button:focus-visible, [role="button"]:focus-visible {
+    outline: 1.5px solid var(--vscode-focusBorder);
+    outline-offset: 2px;
+  }
+  .topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .file-meta { min-width: 0; }
+  .file-name {
+    font-weight: 600;
+    font-size: 13px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .provider-link {
+    background: none;
+    border: none;
+    padding: 0;
+    margin-top: 2px;
+    color: var(--vscode-descriptionForeground);
+    font-size: 11px;
+    cursor: pointer;
+    text-align: left;
+  }
+  .provider-link:hover { color: var(--vscode-textLink-foreground); text-decoration: underline; }
+  .switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: var(--vscode-input-background);
+    border: 1px solid var(--vscode-widget-border);
+    color: var(--vscode-foreground);
+    border-radius: 999px;
+    padding: 4px 10px;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+  .switch-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #888;
+  }
+  .switch[aria-checked="true"] .switch-dot { background: #28a745; }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 6px;
+    margin-bottom: 12px;
+  }
+  .tile {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    padding: 8px 8px;
+    border-radius: 6px;
+    border: 1px solid var(--vscode-widget-border);
+    background: var(--vscode-editorWidget-background);
+    color: var(--vscode-foreground);
+    cursor: pointer;
+  }
+  .tile:hover { background: var(--vscode-list-hoverBackground); }
+  .tile.active {
+    border-color: var(--vscode-focusBorder);
+    background: var(--vscode-list-inactiveSelectionBackground);
+  }
+  .tile-top { display: flex; align-items: center; gap: 6px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+  .tile-count { font-size: 15px; font-weight: 700; }
+  .tile-label { font-size: 10px; color: var(--vscode-descriptionForeground); }
+  .notice {
+    padding: 7px 10px;
+    border-radius: 5px;
+    margin-bottom: 10px;
+    font-size: 11px;
+    background: var(--vscode-editorWidget-background);
+    border-left: 3px solid var(--vscode-focusBorder);
+  }
+  .notice.ok { border-left-color: #28a745; }
+  .notice.err { border-left-color: #e51400; }
+  .inline-link {
+    background: none;
+    border: none;
+    color: var(--vscode-textLink-foreground);
+    text-decoration: underline;
+    cursor: pointer;
+    font-size: 11px;
+    padding: 0 4px;
+  }
+  .list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 6px; }
+  .row {
+    border-radius: 6px;
+    border: 1px solid var(--vscode-widget-border);
+    background: var(--vscode-editorWidget-background);
+    overflow: hidden;
+  }
+  .row-main {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 9px 10px;
+    cursor: pointer;
+  }
+  .row-main:hover { background: var(--vscode-list-hoverBackground); }
+  .dot-sm { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+  .dot-sm.red { background: #e51400; }
+  .dot-sm.yellow { background: #cca700; }
+  .dot-sm.gray { background: #888; }
+  .row-code { font-weight: 700; font-size: 11px; flex-shrink: 0; }
+  .ai-tag {
+    font-size: 9px;
+    font-weight: 700;
+    padding: 1px 4px;
+    border-radius: 3px;
+    background: var(--vscode-badge-background);
+    color: var(--vscode-badge-foreground);
+    flex-shrink: 0;
+  }
+  .row-msg {
+    flex: 1;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: var(--vscode-foreground);
+  }
+  .row-line { font-size: 11px; color: var(--vscode-descriptionForeground); flex-shrink: 0; }
+  .row-detail {
+    padding: 0 10px 10px 24px;
+    border-top: 1px solid var(--vscode-widget-border);
+  }
+  .row-exp {
+    margin: 8px 0;
+    font-size: 11px;
+    color: var(--vscode-descriptionForeground);
+    line-height: 1.45;
+  }
+  .row-actions { display: flex; gap: 6px; }
+  .btn-primary {
+    background: var(--vscode-button-background);
+    color: var(--vscode-button-foreground);
+    border: none;
+    border-radius: 4px;
+    padding: 4px 10px;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .btn-primary:hover { background: var(--vscode-button-hoverBackground); }
+  .btn-ghost {
+    background: var(--vscode-button-secondaryBackground);
+    color: var(--vscode-button-secondaryForeground);
+    border: none;
+    border-radius: 4px;
+    padding: 4px 10px;
+    font-size: 11px;
+    cursor: pointer;
+  }
+  .empty {
+    text-align: center;
+    padding: 24px 12px;
+    color: var(--vscode-descriptionForeground);
+  }
+</style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="file-meta">
+      <div class="file-name" title="${escapeHtml(meta.fileName)}">${escapeHtml(meta.fileName)}</div>
+      <button class="provider-link" onclick="send('setupAI',{})" aria-label="Configure AI provider">
+        AI: ${escapeHtml(meta.providerLabel)}
+      </button>
+    </div>
+    <button
+      class="switch"
+      role="switch"
+      aria-checked="${meta.enabled}"
+      aria-label="Toggle Sentinel security analysis"
+      onclick="send('toggleEnabled',{})"
+    >
+      <span class="switch-dot" aria-hidden="true"></span>
+      <span>${meta.enabled ? 'Active' : 'Paused'}</span>
+    </button>
+  </header>
+
+  <section class="grid" aria-label="Flag counts by severity">
+    ${tiles}
+  </section>
+
+  ${aiNotice}
+
+  <main>
+    ${listHtml}
+  </main>
+
+  <script>
+    const vscode = acquireVsCodeApi();
+    function send(type, payload) { vscode.postMessage({ type, ...payload }); }
+  </script>
+</body>
+</html>`;
+  }
+}
+
+function escapeHtml(s: string): string {
+  return s
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}

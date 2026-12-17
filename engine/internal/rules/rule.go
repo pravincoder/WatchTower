@@ -145,12 +145,55 @@ func (e *Engine) ScanBytes(path string, src []byte) ([]model.Diagnostic, error) 
 	}
 
 	var diags []model.Diagnostic
+	lines := strings.Split(string(src), "\n")
 	for _, r := range e.rules {
 		found, err := r.Evaluate(pf)
 		if err != nil {
 			return nil, err
 		}
-		diags = append(diags, found...)
+		for _, d := range found {
+			if isIgnoredDiagnostic(lines, d) {
+				continue
+			}
+			diags = append(diags, d)
+		}
 	}
 	return diags, nil
+}
+
+func isIgnoredDiagnostic(lines []string, d model.Diagnostic) bool {
+	lineIdx := int(d.Range.Start.Line)
+	if lineIdx < 0 || lineIdx >= len(lines) {
+		return false
+	}
+	if lineHasSentinelIgnore(lines[lineIdx], d.RuleID) {
+		return true
+	}
+	if lineIdx > 0 && lineHasSentinelIgnore(lines[lineIdx-1], d.RuleID) {
+		return true
+	}
+	return false
+}
+
+func lineHasSentinelIgnore(line, ruleID string) bool {
+	idx := strings.Index(line, "# sentinel-ignore")
+	if idx < 0 {
+		return false
+	}
+	rest := strings.TrimSpace(line[idx+len("# sentinel-ignore"):])
+	if rest == "" || !strings.HasPrefix(rest, ":") {
+		return true
+	}
+	target := strings.TrimSpace(strings.TrimPrefix(rest, ":"))
+	if target == "" {
+		return true
+	}
+	for _, tok := range strings.FieldsFunc(target, func(r rune) bool {
+		return r == ',' || r == ' ' || r == '\t'
+	}) {
+		if strings.EqualFold(tok, ruleID) {
+			return true
+		}
+	}
+	return false
 }
