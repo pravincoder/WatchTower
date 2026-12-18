@@ -1,5 +1,5 @@
 {
-  "name": "watchtower",
+  "name": "watchtower-ai-sec",
   "displayName": "Watchtower",
   "description": "Local-first AST security, AI hygiene, and ML leakage linter powered by Tree-sitter and Go.",
   "version": "0.1.0",
