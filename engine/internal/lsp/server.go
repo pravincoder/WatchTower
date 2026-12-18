@@ -34,7 +34,7 @@ type Server struct {
 	conn   *Conn
 	engine *rules.Engine
 
-	rootURI string
+	rootURIs []string
 
 	mu           sync.Mutex
 	documents    map[string]string
@@ -121,8 +121,21 @@ func (s *Server) handleMessage(msg *RPCMessage) (bool, error) {
 				return false, err
 			}
 		}
+		var roots []string
+		for _, wf := range params.WorkspaceFolders {
+			if wf.URI != "" {
+				roots = append(roots, wf.URI)
+			}
+		}
+		if len(roots) == 0 && params.RootURI != "" {
+			roots = append(roots, params.RootURI)
+		}
+		if len(roots) == 0 && params.RootPath != "" {
+			roots = append(roots, pathToURI(params.RootPath))
+		}
+
 		s.mu.Lock()
-		s.rootURI = params.RootURI
+		s.rootURIs = roots
 		s.mu.Unlock()
 
 		res := InitializeResult{
@@ -138,10 +151,14 @@ func (s *Server) handleMessage(msg *RPCMessage) (bool, error) {
 
 	case "initialized":
 		s.mu.Lock()
-		rootURI := s.rootURI
+		roots := append([]string(nil), s.rootURIs...)
 		s.mu.Unlock()
-		if rootURI != "" {
-			go s.scanWorkspace(rootURI)
+		if len(roots) > 0 {
+			go func() {
+				for _, r := range roots {
+					s.scanWorkspace(r)
+				}
+			}()
 		}
 		return false, nil
 
@@ -531,8 +548,12 @@ func (s *Server) scanWorkspace(rootURI string) {
 	}
 
 	for path, fileDiags := range byFile {
+		uri := pathToURI(path)
+		s.mu.Lock()
+		s.tier1Diags[uri] = fileDiags
+		s.mu.Unlock()
 		if err := s.conn.SendNotification("textDocument/publishDiagnostics", PublishDiagnosticsParams{
-			URI:         pathToURI(path),
+			URI:         uri,
 			Diagnostics: ToLSPDiagnostics(fileDiags),
 		}); err != nil {
 			log.Printf("publishDiagnostics failed for %q: %v", path, err)

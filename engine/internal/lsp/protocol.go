@@ -37,10 +37,18 @@ type RPCErrorResponse struct {
 	Error   *RPCError        `json:"error"`
 }
 
+// WorkspaceFolder represents a workspace root sent during initialize.
+type WorkspaceFolder struct {
+	URI  string `json:"uri"`
+	Name string `json:"name"`
+}
+
 // InitializeParams captures the client initialization parameters.
 type InitializeParams struct {
-	ProcessID int    `json:"processId,omitempty"`
-	RootURI   string `json:"rootUri,omitempty"`
+	ProcessID        int               `json:"processId,omitempty"`
+	RootURI          string            `json:"rootUri,omitempty"`
+	RootPath         string            `json:"rootPath,omitempty"`
+	WorkspaceFolders []WorkspaceFolder `json:"workspaceFolders,omitempty"`
 }
 
 // ExecuteCommandOptions advertises commands supported by the server.

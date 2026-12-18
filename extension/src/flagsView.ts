@@ -1,6 +1,8 @@
 import * as vscode from 'vscode';
 
 export interface FlagItem {
+  uri: string;
+  fileName: string;
   tier: 'red' | 'yellow' | 'gray';
   code: string;
   line: number;
@@ -63,14 +65,22 @@ export class SentinelFlagsViewProvider implements vscode.WebviewViewProvider {
           this.expandedIndex = this.expandedIndex === msg.idx ? null : msg.idx;
           this.refresh();
         }
-        const editor = vscode.window.activeTextEditor;
+        let editor = vscode.window.activeTextEditor;
+        if (typeof msg.uri === 'string' && (!editor || editor.document.uri.toString() !== msg.uri)) {
+          const doc = await vscode.workspace.openTextDocument(vscode.Uri.parse(msg.uri));
+          editor = await vscode.window.showTextDocument(doc);
+        }
         if (editor) {
           const pos = new vscode.Position(msg.line, 0);
           editor.selection = new vscode.Selection(pos, pos);
           editor.revealRange(new vscode.Range(pos, pos), vscode.TextEditorRevealType.InCenter);
         }
       } else if (msg.type === 'fix' && typeof msg.line === 'number') {
-        const editor = vscode.window.activeTextEditor;
+        let editor = vscode.window.activeTextEditor;
+        if (typeof msg.uri === 'string' && (!editor || editor.document.uri.toString() !== msg.uri)) {
+          const doc = await vscode.workspace.openTextDocument(vscode.Uri.parse(msg.uri));
+          editor = await vscode.window.showTextDocument(doc);
+        }
         if (editor) {
           const pos = new vscode.Position(msg.line, 0);
           editor.selection = new vscode.Selection(pos, pos);
@@ -108,53 +118,77 @@ export class SentinelFlagsViewProvider implements vscode.WebviewViewProvider {
     let redCount = 0;
     let yellowCount = 0;
     let grayCount = 0;
+    let workspaceRed = 0;
+    let workspaceYellow = 0;
 
-    if (enabled && editor) {
-      const diags = vscode.languages.getDiagnostics(editor.document.uri);
-      for (const d of diags) {
-        if (d.source !== 'sentinel') {
-          continue;
-        }
-        const code = typeof d.code === 'string' ? d.code : String(d.code ?? 'SENTINEL');
-        const tier = d.severity === vscode.DiagnosticSeverity.Error ? 'red' : 'yellow';
-        if (tier === 'red') {
-          redCount++;
-        } else {
-          yellowCount++;
-        }
-        items.push({
-          tier,
-          code,
-          line: d.range.start.line,
-          message: d.message,
-          explanation: getRuleExplanation(code, d.message),
-          isAI: d.message.startsWith('[AI Audit]'),
-        });
-      }
+    if (enabled) {
+      const allDiagnostics = vscode.languages.getDiagnostics();
+      for (const [docUri, diags] of allDiagnostics) {
+        const isActive = editor && docUri.toString() === editor.document.uri.toString();
+        const shortName = docUri.path.split('/').pop() ?? docUri.toString();
 
-      const lines = editor.document.getText().split('\n');
-      lines.forEach((lineText, idx) => {
-        if (lineText.includes('# sentinel-ignore')) {
-          grayCount++;
+        for (const d of diags) {
+          if (d.source !== 'sentinel') {
+            continue;
+          }
+          const isErr = d.severity === vscode.DiagnosticSeverity.Error;
+          if (isErr) {
+            workspaceRed++;
+          } else {
+            workspaceYellow++;
+          }
+          if (editor && !isActive) {
+            continue;
+          }
+          const code = typeof d.code === 'string' ? d.code : String(d.code ?? 'SENTINEL');
+          const tier = isErr ? 'red' : 'yellow';
+          if (tier === 'red') {
+            redCount++;
+          } else {
+            yellowCount++;
+          }
           items.push({
-            tier: 'gray',
-            code: 'IGNORED',
-            line: idx,
-            message: lineText.trim(),
-            explanation: 'Suppressed inline via # sentinel-ignore.',
-            isAI: false,
+            uri: docUri.toString(),
+            fileName: shortName,
+            tier,
+            code,
+            line: d.range.start.line,
+            message: d.message,
+            explanation: getRuleExplanation(code, d.message),
+            isAI: d.message.startsWith('[AI Audit]'),
           });
         }
-      });
+      }
+
+      if (editor) {
+        const uriStr = editor.document.uri.toString();
+        const shortName = editor.document.fileName.split('/').pop() ?? '';
+        const lines = editor.document.getText().split('\n');
+        lines.forEach((lineText, idx) => {
+          if (lineText.includes('# sentinel-ignore')) {
+            grayCount++;
+            items.push({
+              uri: uriStr,
+              fileName: shortName,
+              tier: 'gray',
+              code: 'IGNORED',
+              line: idx,
+              message: lineText.trim(),
+              explanation: 'Suppressed inline via # sentinel-ignore.',
+              isAI: false,
+            });
+          }
+        });
+      }
     }
 
-    const greenCount = enabled && editor && redCount === 0 && yellowCount === 0 ? 1 : 0;
-    const activeIssueCount = redCount + yellowCount;
+    const greenCount = enabled && redCount === 0 && yellowCount === 0 ? 1 : 0;
+    const totalBadge = workspaceRed + workspaceYellow;
     this.view.badge =
-      enabled && activeIssueCount > 0
+      enabled && totalBadge > 0
         ? {
-            value: activeIssueCount,
-            tooltip: `${redCount} Critical/Error, ${yellowCount} Warning`,
+            value: totalBadge,
+            tooltip: `${workspaceRed} Critical/Error, ${workspaceYellow} Warning across workspace`,
           }
         : undefined;
 
@@ -171,7 +205,9 @@ export class SentinelFlagsViewProvider implements vscode.WebviewViewProvider {
       {
         enabled,
         providerLabel: provider === 'openai_compat' ? model : provider,
-        fileName: editor?.document.fileName ? editor.document.fileName.split('/').pop() ?? '' : 'No active file',
+        fileName: editor?.document.fileName
+          ? editor.document.fileName.split('/').pop() ?? ''
+          : 'Workspace Scan',
       }
     );
   }
@@ -234,14 +270,14 @@ export class SentinelFlagsViewProvider implements vscode.WebviewViewProvider {
                   role="button"
                   tabindex="0"
                   aria-expanded="${expanded}"
-                  onclick="send('jump',{line:${item.line},idx:${idx}})"
-                  onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();send('jump',{line:${item.line},idx:${idx}});}"
+                  onclick="send('jump',{uri:${JSON.stringify(item.uri)},line:${item.line},idx:${idx}})"
+                  onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();send('jump',{uri:${JSON.stringify(item.uri)},line:${item.line},idx:${idx}});}"
                 >
                   <span class="dot-sm ${item.tier}" aria-hidden="true"></span>
                   <span class="row-code">${escapeHtml(item.code)}</span>
                   ${item.isAI ? '<span class="ai-tag">AI</span>' : ''}
                   <span class="row-msg">${escapeHtml(item.message)}</span>
-                  <span class="row-line">:${item.line + 1}</span>
+                  <span class="row-line">${escapeHtml(item.fileName)}:${item.line + 1}</span>
                 </div>
                 ${
                   expanded
@@ -250,7 +286,7 @@ export class SentinelFlagsViewProvider implements vscode.WebviewViewProvider {
                          ${
                            item.tier !== 'gray'
                              ? `<div class="row-actions">
-                                  <button class="btn-primary" onclick="send('fix',{line:${item.line}})">Quick Fix</button>
+                                  <button class="btn-primary" onclick="send('fix',{uri:${JSON.stringify(item.uri)},line:${item.line}})">Quick Fix</button>
                                   <button class="btn-ghost" onclick="send('ignore',{line:${item.line},code:'${escapeHtml(item.code)}'})">Mute Line</button>
                                 </div>`
                              : ''
