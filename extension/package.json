@@ -1,8 +1,8 @@
 {
   "name": "code-watch-tower",
-  "displayName": "Code Watchtower",
+  "displayName": "Watchtower",
   "description": "Local-first AST security, AI hygiene, and ML leakage linter powered by Tree-sitter and Go.",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "publisher": "pravincoder",
   "license": "MIT",
   "icon": "resources/watchtower-logo.png",
