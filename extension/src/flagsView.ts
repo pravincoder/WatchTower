@@ -97,6 +97,8 @@ export class SentinelFlagsViewProvider implements vscode.WebviewViewProvider {
         }
       } else if (msg.type === 'setupAI') {
         await vscode.commands.executeCommand('sentinel.configureAI');
+      } else if (msg.type === 'deepScan') {
+        await vscode.commands.executeCommand('sentinel.runAIDeepScan');
       }
     });
 
@@ -365,6 +367,47 @@ export class SentinelFlagsViewProvider implements vscode.WebviewViewProvider {
     background: #888;
   }
   .switch[aria-checked="true"] .switch-dot { background: #28a745; }
+  .ai-cta {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 9px 12px;
+    margin-bottom: 12px;
+    border-radius: 7px;
+    border: 1px solid rgba(56, 189, 248, 0.55);
+    background: linear-gradient(135deg, rgba(14, 165, 233, 0.22), rgba(99, 102, 241, 0.22));
+    color: var(--vscode-foreground);
+    cursor: pointer;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.2px;
+    box-shadow: 0 0 12px rgba(56, 189, 248, 0.16);
+    transition: transform 0.12s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+  }
+  .ai-cta:hover {
+    border-color: rgba(56, 189, 248, 0.9);
+    box-shadow: 0 0 16px rgba(56, 189, 248, 0.32);
+    transform: translateY(-1px);
+  }
+  .ai-cta.scanning {
+    border-color: rgba(56, 189, 248, 0.95);
+    animation: pulseGlow 1.4s infinite ease-in-out;
+  }
+  @keyframes pulseGlow {
+    0%, 100% { box-shadow: 0 0 8px rgba(56, 189, 248, 0.2); }
+    50% { box-shadow: 0 0 18px rgba(56, 189, 248, 0.55); }
+  }
+  .ai-cta-left { display: flex; align-items: center; gap: 7px; }
+  .ai-cta-badge {
+    font-size: 10px;
+    font-weight: 600;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: rgba(56, 189, 248, 0.2);
+    border: 1px solid rgba(56, 189, 248, 0.45);
+  }
   .grid {
     display: grid;
     grid-template-columns: repeat(4, 1fr);
@@ -506,6 +549,19 @@ export class SentinelFlagsViewProvider implements vscode.WebviewViewProvider {
       <span>${meta.enabled ? 'Active' : 'Paused'}</span>
     </button>
   </header>
+
+  <button
+    class="ai-cta ${this.aiScanState.status === 'scanning' ? 'scanning' : ''}"
+    onclick="send('deepScan',{})"
+    aria-label="Run AI Deep Scan on current file"
+    ${!meta.enabled ? 'disabled style="opacity:0.5;cursor:not-allowed;"' : ''}
+  >
+    <span class="ai-cta-left">
+      <span>✨</span>
+      <span>${this.aiScanState.status === 'scanning' ? 'AI Deep Scan Running…' : 'Run AI Deep Scan'}</span>
+    </span>
+    <span class="ai-cta-badge">${escapeHtml(meta.providerLabel)}</span>
+  </button>
 
   <section class="grid" aria-label="Flag counts by severity">
     ${tiles}
