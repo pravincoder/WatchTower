@@ -87,7 +87,11 @@ export class SentinelFlagsViewProvider implements vscode.WebviewViewProvider {
           await vscode.commands.executeCommand('editor.action.quickFix');
         }
       } else if (msg.type === 'ignore' && typeof msg.line === 'number' && typeof msg.code === 'string') {
-        const editor = vscode.window.activeTextEditor;
+        let editor = vscode.window.activeTextEditor;
+        if (typeof msg.uri === 'string' && (!editor || editor.document.uri.toString() !== msg.uri)) {
+          const doc = await vscode.workspace.openTextDocument(vscode.Uri.parse(msg.uri));
+          editor = await vscode.window.showTextDocument(doc);
+        }
         if (editor) {
           const lineText = editor.document.lineAt(msg.line).text;
           const indent = lineText.slice(0, lineText.length - lineText.trimStart().length);
@@ -272,8 +276,8 @@ export class SentinelFlagsViewProvider implements vscode.WebviewViewProvider {
                   role="button"
                   tabindex="0"
                   aria-expanded="${expanded}"
-                  onclick="send('jump',{uri:${JSON.stringify(item.uri)},line:${item.line},idx:${idx}})"
-                  onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();send('jump',{uri:${JSON.stringify(item.uri)},line:${item.line},idx:${idx}});}"
+                  onclick="jumpItem(${idx})"
+                  onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();jumpItem(${idx});}"
                 >
                   <span class="dot-sm ${item.tier}" aria-hidden="true"></span>
                   <span class="row-code">${escapeHtml(item.code)}</span>
@@ -288,8 +292,8 @@ export class SentinelFlagsViewProvider implements vscode.WebviewViewProvider {
                          ${
                            item.tier !== 'gray'
                              ? `<div class="row-actions">
-                                  <button class="btn-primary" onclick="send('fix',{uri:${JSON.stringify(item.uri)},line:${item.line}})">Quick Fix</button>
-                                  <button class="btn-ghost" onclick="send('ignore',{line:${item.line},code:'${escapeHtml(item.code)}'})">Mute Line</button>
+                                  <button class="btn-primary" onclick="fixItem(${idx})">Quick Fix</button>
+                                  <button class="btn-ghost" onclick="muteItem(${idx})">Mute Line</button>
                                 </div>`
                              : ''
                          }
@@ -575,7 +579,11 @@ export class SentinelFlagsViewProvider implements vscode.WebviewViewProvider {
 
   <script>
     const vscode = acquireVsCodeApi();
+    const ITEMS = ${JSON.stringify(items.map((i) => ({ uri: i.uri, line: i.line, code: i.code }))).replace(/</g, '\\u003c')};
     function send(type, payload) { vscode.postMessage({ type, ...payload }); }
+    function jumpItem(idx) { const it = ITEMS[idx]; if (it) send('jump', { uri: it.uri, line: it.line, idx }); }
+    function fixItem(idx) { const it = ITEMS[idx]; if (it) send('fix', { uri: it.uri, line: it.line }); }
+    function muteItem(idx) { const it = ITEMS[idx]; if (it) send('ignore', { uri: it.uri, line: it.line, code: it.code }); }
   </script>
 </body>
 </html>`;
