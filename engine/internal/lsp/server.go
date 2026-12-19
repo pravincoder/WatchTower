@@ -265,6 +265,17 @@ func (s *Server) handleMessage(msg *RPCMessage) (bool, error) {
 			delete(s.aiCancels, uri)
 		}
 		delete(s.documents, uri)
+		s.mu.Unlock()
+
+		// Keep full-repo diagnostics active after closing a tab by re-reading from disk.
+		if p, err := uriToPath(uri); err == nil {
+			if data, err := os.ReadFile(p); err == nil {
+				s.analyzeDocument(uri, string(data))
+				return false, nil
+			}
+		}
+
+		s.mu.Lock()
 		delete(s.tier1Diags, uri)
 		s.mu.Unlock()
 
