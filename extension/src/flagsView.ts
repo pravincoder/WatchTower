@@ -265,25 +265,26 @@ export class SentinelFlagsViewProvider implements vscode.WebviewViewProvider {
         ? `<div class="empty">${
             counts.greenCount > 0 ? 'No issues detected in this file.' : 'No findings in this category.'
           }</div>`
-        : `<ul class="list" role="list">
+        : `<ul class="list" role="list" id="issueList">
             ${items
               .map((item, idx) => {
                 const expanded = this.expandedIndex === idx;
+                const locLabel = meta.fileName === 'Workspace Scan' ? `${item.fileName}:${item.line + 1}` : `Ln ${item.line + 1}`;
                 return `
-              <li class="row ${item.tier} ${expanded ? 'expanded' : ''}">
+              <li class="row ${item.tier} ${expanded ? 'expanded' : ''}" style="animation-delay:${Math.min(idx * 28, 220)}ms">
                 <div
                   class="row-main"
+                  data-idx="${idx}"
                   role="button"
                   tabindex="0"
                   aria-expanded="${expanded}"
                   onclick="jumpItem(${idx})"
-                  onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();jumpItem(${idx});}"
                 >
                   <span class="dot-sm ${item.tier}" aria-hidden="true"></span>
-                  <span class="row-code">${escapeHtml(item.code)}</span>
+                  <span class="row-code ${item.tier}">${escapeHtml(item.code)}</span>
                   ${item.isAI ? '<span class="ai-tag">AI</span>' : ''}
                   <span class="row-msg">${escapeHtml(item.message)}</span>
-                  <span class="row-line">${escapeHtml(item.fileName)}:${item.line + 1}</span>
+                  <span class="row-line">${escapeHtml(locLabel)}</span>
                 </div>
                 ${
                   expanded
@@ -292,8 +293,8 @@ export class SentinelFlagsViewProvider implements vscode.WebviewViewProvider {
                          ${
                            item.tier !== 'gray'
                              ? `<div class="row-actions">
-                                  <button class="btn-primary" onclick="fixItem(${idx})">Quick Fix</button>
-                                  <button class="btn-ghost" onclick="muteItem(${idx})">Mute Line</button>
+                                  <button class="btn-primary" onclick="fixItem(${idx})">Quick Fix <kbd>f</kbd></button>
+                                  <button class="btn-ghost" onclick="muteItem(${idx})">Mute <kbd>m</kbd></button>
                                 </div>`
                              : ''
                          }
@@ -303,7 +304,14 @@ export class SentinelFlagsViewProvider implements vscode.WebviewViewProvider {
               </li>`;
               })
               .join('')}
-          </ul>`;
+          </ul>
+          <footer class="kbd-hint" aria-label="Keyboard shortcuts">
+            <span><kbd>↑</kbd><kbd>↓</kbd> / <kbd>j</kbd><kbd>k</kbd> move</span>
+            <span><kbd>Enter</kbd> open</span>
+            <span><kbd>f</kbd> fix</span>
+            <span><kbd>m</kbd> mute</span>
+            <span><kbd>1</kbd>-<kbd>4</kbd> filter</span>
+          </footer>`;
 
     return `<!DOCTYPE html>
 <html lang="en">
@@ -458,26 +466,52 @@ export class SentinelFlagsViewProvider implements vscode.WebviewViewProvider {
     font-size: 11px;
     padding: 0 4px;
   }
+  @keyframes rowIn {
+    from { opacity: 0; transform: translateY(4px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes detailIn {
+    from { opacity: 0; transform: translateY(-3px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
   .list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 6px; }
   .row {
-    border-radius: 6px;
+    border-radius: 7px;
     border: 1px solid var(--vscode-widget-border);
+    border-left-width: 3px;
     background: var(--vscode-editorWidget-background);
     overflow: hidden;
+    animation: rowIn 0.2s ease both;
+    transition: border-color 0.15s ease, transform 0.12s ease, background 0.15s ease;
   }
+  .row.red { border-left-color: #e51400; }
+  .row.yellow { border-left-color: #cca700; }
+  .row.gray { border-left-color: #888; opacity: 0.78; }
+  .row:hover { border-color: var(--vscode-focusBorder); transform: translateX(1px); }
+  .row.expanded { border-color: var(--vscode-focusBorder); }
   .row-main {
     display: flex;
     align-items: center;
     gap: 7px;
-    padding: 9px 10px;
+    padding: 8px 10px;
     cursor: pointer;
+    transition: background 0.12s ease;
   }
   .row-main:hover { background: var(--vscode-list-hoverBackground); }
   .dot-sm { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
-  .dot-sm.red { background: #e51400; }
-  .dot-sm.yellow { background: #cca700; }
+  .dot-sm.red { background: #e51400; box-shadow: 0 0 6px rgba(229,20,0,0.45); }
+  .dot-sm.yellow { background: #cca700; box-shadow: 0 0 6px rgba(204,167,0,0.4); }
   .dot-sm.gray { background: #888; }
-  .row-code { font-weight: 700; font-size: 11px; flex-shrink: 0; }
+  .row-code {
+    font-weight: 700;
+    font-size: 10px;
+    padding: 1px 5px;
+    border-radius: 4px;
+    flex-shrink: 0;
+  }
+  .row-code.red { background: rgba(229,20,0,0.16); color: #ff6b5b; }
+  .row-code.yellow { background: rgba(204,167,0,0.16); color: #e5c04b; }
+  .row-code.gray { background: rgba(136,136,136,0.18); }
   .ai-tag {
     font-size: 9px;
     font-weight: 700;
@@ -495,18 +529,43 @@ export class SentinelFlagsViewProvider implements vscode.WebviewViewProvider {
     text-overflow: ellipsis;
     color: var(--vscode-foreground);
   }
-  .row-line { font-size: 11px; color: var(--vscode-descriptionForeground); flex-shrink: 0; }
+  .row-line {
+    font-size: 10px;
+    font-family: var(--vscode-editor-font-family, monospace);
+    color: var(--vscode-descriptionForeground);
+    flex-shrink: 0;
+  }
   .row-detail {
-    padding: 0 10px 10px 24px;
+    padding: 8px 10px 10px 22px;
     border-top: 1px solid var(--vscode-widget-border);
+    animation: detailIn 0.16s ease both;
   }
   .row-exp {
-    margin: 8px 0;
+    margin: 0 0 8px 0;
     font-size: 11px;
     color: var(--vscode-descriptionForeground);
     line-height: 1.45;
   }
   .row-actions { display: flex; gap: 6px; }
+  kbd {
+    font-family: var(--vscode-editor-font-family, monospace);
+    font-size: 9px;
+    padding: 1px 4px;
+    border-radius: 3px;
+    border: 1px solid var(--vscode-widget-border);
+    background: var(--vscode-editor-background);
+    opacity: 0.85;
+  }
+  .kbd-hint {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 12px;
+    padding-top: 8px;
+    border-top: 1px solid var(--vscode-widget-border);
+    font-size: 10px;
+    color: var(--vscode-descriptionForeground);
+  }
   .btn-primary {
     background: var(--vscode-button-background);
     color: var(--vscode-button-foreground);
@@ -579,11 +638,50 @@ export class SentinelFlagsViewProvider implements vscode.WebviewViewProvider {
 
   <script>
     const vscode = acquireVsCodeApi();
-    const ITEMS = ${JSON.stringify(items.map((i) => ({ uri: i.uri, line: i.line, code: i.code }))).replace(/</g, '\\u003c')};
+    const ITEMS = ${JSON.stringify(items.map((i) => ({ uri: i.uri, line: i.line, code: i.code, tier: i.tier }))).replace(/</g, '\\u003c')};
+    const EXPANDED = ${this.expandedIndex !== null ? this.expandedIndex : -1};
     function send(type, payload) { vscode.postMessage({ type, ...payload }); }
     function jumpItem(idx) { const it = ITEMS[idx]; if (it) send('jump', { uri: it.uri, line: it.line, idx }); }
     function fixItem(idx) { const it = ITEMS[idx]; if (it) send('fix', { uri: it.uri, line: it.line }); }
     function muteItem(idx) { const it = ITEMS[idx]; if (it) send('ignore', { uri: it.uri, line: it.line, code: it.code }); }
+
+    function getRows() { return Array.from(document.querySelectorAll('.row-main')); }
+    function activeIdx() {
+      const el = document.activeElement?.closest?.('.row-main');
+      if (el && el.dataset.idx !== undefined) return Number(el.dataset.idx);
+      return EXPANDED >= 0 ? EXPANDED : 0;
+    }
+
+    document.addEventListener('keydown', (e) => {
+      if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+      const rows = getRows();
+      if (e.key === '1') { send('filter', { tier: 'red' }); return; }
+      if (e.key === '2') { send('filter', { tier: 'yellow' }); return; }
+      if (e.key === '3') { send('filter', { tier: 'green' }); return; }
+      if (e.key === '4') { send('filter', { tier: 'gray' }); return; }
+      if (e.key === '0' || e.key === 'Escape') { send('filter', { tier: 'all' }); return; }
+      if (rows.length === 0) return;
+
+      const cur = activeIdx();
+      if (e.key === 'ArrowDown' || e.key === 'j') {
+        e.preventDefault();
+        const next = Math.min(cur + 1, rows.length - 1);
+        rows[next]?.focus();
+      } else if (e.key === 'ArrowUp' || e.key === 'k') {
+        e.preventDefault();
+        const prev = Math.max(cur - 1, 0);
+        rows[prev]?.focus();
+      } else if ((e.key === 'Enter' || e.key === ' ') && document.activeElement?.classList?.contains('row-main')) {
+        e.preventDefault();
+        jumpItem(cur);
+      } else if (e.key === 'f' || e.key === 'F') {
+        e.preventDefault();
+        if (ITEMS[cur] && ITEMS[cur].tier !== 'gray') fixItem(cur);
+      } else if (e.key === 'm' || e.key === 'M') {
+        e.preventDefault();
+        if (ITEMS[cur] && ITEMS[cur].tier !== 'gray') muteItem(cur);
+      }
+    });
   </script>
 </body>
 </html>`;
