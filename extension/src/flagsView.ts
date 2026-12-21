@@ -3,6 +3,7 @@ import * as vscode from 'vscode';
 export interface FlagItem {
   uri: string;
   fileName: string;
+  isActive: boolean;
   tier: 'red' | 'yellow' | 'gray';
   code: string;
   line: number;
@@ -130,7 +131,7 @@ export class SentinelFlagsViewProvider implements vscode.WebviewViewProvider {
     if (enabled) {
       const allDiagnostics = vscode.languages.getDiagnostics();
       for (const [docUri, diags] of allDiagnostics) {
-        const isActive = editor && docUri.toString() === editor.document.uri.toString();
+        const isActive = Boolean(editor && docUri.toString() === editor.document.uri.toString());
         const shortName = docUri.path.split('/').pop() ?? docUri.toString();
 
         for (const d of diags) {
@@ -143,9 +144,6 @@ export class SentinelFlagsViewProvider implements vscode.WebviewViewProvider {
           } else {
             workspaceYellow++;
           }
-          if (editor && !isActive) {
-            continue;
-          }
           const code = typeof d.code === 'string' ? d.code : String(d.code ?? 'SENTINEL');
           const tier = isErr ? 'red' : 'yellow';
           if (tier === 'red') {
@@ -156,6 +154,7 @@ export class SentinelFlagsViewProvider implements vscode.WebviewViewProvider {
           items.push({
             uri: docUri.toString(),
             fileName: shortName,
+            isActive,
             tier,
             code,
             line: d.range.start.line,
@@ -176,6 +175,7 @@ export class SentinelFlagsViewProvider implements vscode.WebviewViewProvider {
             items.push({
               uri: uriStr,
               fileName: shortName,
+              isActive: true,
               tier: 'gray',
               code: 'IGNORED',
               line: idx,
@@ -186,6 +186,21 @@ export class SentinelFlagsViewProvider implements vscode.WebviewViewProvider {
           }
         });
       }
+
+      // Prioritize active file issues first, then by severity (red -> yellow -> gray), file, and line.
+      const tierOrder: Record<string, number> = { red: 0, yellow: 1, gray: 2 };
+      items.sort((a, b) => {
+        if (a.isActive !== b.isActive) {
+          return a.isActive ? -1 : 1;
+        }
+        if (tierOrder[a.tier] !== tierOrder[b.tier]) {
+          return tierOrder[a.tier] - tierOrder[b.tier];
+        }
+        if (a.fileName !== b.fileName) {
+          return a.fileName.localeCompare(b.fileName);
+        }
+        return a.line - b.line;
+      });
     }
 
     const greenCount = enabled && redCount === 0 && yellowCount === 0 ? 1 : 0;
@@ -269,9 +284,9 @@ export class SentinelFlagsViewProvider implements vscode.WebviewViewProvider {
             ${items
               .map((item, idx) => {
                 const expanded = this.expandedIndex === idx;
-                const locLabel = meta.fileName === 'Workspace Scan' ? `${item.fileName}:${item.line + 1}` : `Ln ${item.line + 1}`;
+                const locLabel = `${item.fileName}:${item.line + 1}`;
                 return `
-              <li class="row ${item.tier} ${expanded ? 'expanded' : ''}" style="animation-delay:${Math.min(idx * 28, 220)}ms">
+              <li class="row ${item.tier} ${item.isActive ? 'active-file' : ''} ${expanded ? 'expanded' : ''}" style="animation-delay:${Math.min(idx * 28, 220)}ms">
                 <div
                   class="row-main"
                   data-idx="${idx}"
@@ -282,6 +297,7 @@ export class SentinelFlagsViewProvider implements vscode.WebviewViewProvider {
                 >
                   <span class="dot-sm ${item.tier}" aria-hidden="true"></span>
                   <span class="row-code ${item.tier}">${escapeHtml(item.code)}</span>
+                  ${item.isActive ? '<span class="open-tag">OPEN</span>' : ''}
                   ${item.isAI ? '<span class="ai-tag">AI</span>' : ''}
                   <span class="row-msg">${escapeHtml(item.message)}</span>
                   <span class="row-line">${escapeHtml(locLabel)}</span>
@@ -487,8 +503,21 @@ export class SentinelFlagsViewProvider implements vscode.WebviewViewProvider {
   .row.red { border-left-color: #e51400; }
   .row.yellow { border-left-color: #cca700; }
   .row.gray { border-left-color: #888; opacity: 0.78; }
+  .row.active-file {
+    background: var(--vscode-list-inactiveSelectionBackground);
+    box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.25);
+  }
   .row:hover { border-color: var(--vscode-focusBorder); transform: translateX(1px); }
   .row.expanded { border-color: var(--vscode-focusBorder); }
+  .open-tag {
+    font-size: 9px;
+    font-weight: 700;
+    padding: 1px 4px;
+    border-radius: 3px;
+    background: rgba(56, 189, 248, 0.18);
+    color: #38bdf8;
+    flex-shrink: 0;
+  }
   .row-main {
     display: flex;
     align-items: center;
