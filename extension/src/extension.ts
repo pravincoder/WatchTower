@@ -10,7 +10,35 @@ import {
 import { configureAIProvider } from './aiSetup';
 import { AIScanState, getRuleExplanation, SentinelFlagsViewProvider } from './flagsView';
 
-let client: LanguageClient | undefined;
+let output: vscode.OutputChannel;
+let watchers: vscode.FileSystemWatcher[];
+
+// The Node language client routes even a requested, successful exit through error().
+class WatchtowerClient extends LanguageClient {
+  private stopReason?: string;
+
+  shutdownFor(reason: string) {
+    this.stopReason = reason;
+    return this.stop();
+  }
+
+  override error(message: string, data?: unknown, notify?: boolean | 'force') {
+    if (this.stopReason && message === 'Server process exited with code 0.') {
+      output.appendLine(`Engine stopped normally (${this.stopReason}).`);
+      return;
+    }
+    super.error(message, data, notify);
+  }
+}
+
+let client: WatchtowerClient | undefined;
+let transition: Promise<void> | undefined;
+function changeEngine(action: () => Promise<void>) {
+  if (!transition) {
+    transition = Promise.resolve().then(action).finally(() => { transition = undefined; });
+  }
+  return transition;
+}
 let statusBarItem: vscode.StatusBarItem | undefined;
 let redGutterDecoration: vscode.TextEditorDecorationType | undefined;
 let yellowGutterDecoration: vscode.TextEditorDecorationType | undefined;
@@ -28,38 +56,25 @@ function createGutterDotIcon(colorHex: string): vscode.Uri {
 
 function updateFlagsUI(): void {
   const enabled = isAnalysisEnabled();
-  let redCount = 0;
-  let yellowCount = 0;
-
-  if (enabled) {
-    for (const [, diagnostics] of vscode.languages.getDiagnostics()) {
-      for (const diag of diagnostics) {
-        if (diag.source !== 'sentinel') {
-          continue;
-        }
-        if (diag.severity === vscode.DiagnosticSeverity.Error) {
-          redCount++;
-        } else if (diag.severity === vscode.DiagnosticSeverity.Warning) {
-          yellowCount++;
-        }
-      }
-    }
-  }
+  const { redCount, yellowCount } = flagsViewProvider?.counts() ?? { redCount: 0, yellowCount: 0 };
 
   if (statusBarItem) {
     statusBarItem.backgroundColor = undefined;
     if (!enabled) {
       statusBarItem.text = '$(circle-slash)';
       statusBarItem.tooltip = 'Watchtower: Paused — click for Floating Control';
+    } else if (!client?.isRunning()) {
+      statusBarItem.text = '$(warning)';
+      statusBarItem.tooltip = 'Watchtower engine unavailable';
     } else if (isScanningAI) {
       statusBarItem.text = '$(sync~spin)';
-      statusBarItem.tooltip = `Watchtower: AI Deep Scan running (${redCount} Red · ${yellowCount} Yellow)`;
+      statusBarItem.tooltip = `Watchtower: AI Deep Scan running (${redCount} errors · ${yellowCount} warnings)`;
     } else if (redCount === 0 && yellowCount === 0) {
       statusBarItem.text = '$(eye)';
-      statusBarItem.tooltip = 'Watchtower: Clean — click for Floating Control';
+      statusBarItem.tooltip = 'Watchtower: No reported findings — click for Floating Control';
     } else {
       statusBarItem.text = '$(eye)';
-      statusBarItem.tooltip = `Watchtower: ${redCount} Red · ${yellowCount} Yellow — click for Floating Control`;
+      statusBarItem.tooltip = `Watchtower: ${redCount} errors · ${yellowCount} warnings — click for Floating Control`;
     }
   }
 
@@ -146,22 +161,29 @@ async function startLanguageClient(context: vscode.ExtensionContext): Promise<vo
     ],
     synchronize: {
       configurationSection: 'sentinel',
-      fileEvents: [
-        vscode.workspace.createFileSystemWatcher('**/*.py'),
-        vscode.workspace.createFileSystemWatcher('**/.env*'),
-      ],
+      fileEvents: watchers,
     },
-    outputChannelName: 'Watchtower Engine',
+    outputChannel: output,
   };
 
-  client = new LanguageClient(
+  output.appendLine('Starting Watchtower engine…');
+  client = new WatchtowerClient(
     'sentinel',
     'Watchtower',
     serverOptions,
     clientOptions
   );
 
-  await client.start();
+  client.onDidChangeState(() => updateFlagsUI());
+  try {
+    await client.start();
+    output.appendLine('Engine ready.');
+  } catch (error) {
+    output.appendLine(`Engine startup failed: ${String(error)}`);
+    client = undefined;
+    updateFlagsUI();
+    throw error;
+  }
 
   client.onNotification('sentinel/aiError', async (params: { message?: string }) => {
     const msg = params?.message ?? 'Sentinel AI operation failed.';
@@ -178,8 +200,7 @@ async function startLanguageClient(context: vscode.ExtensionContext): Promise<vo
   });
 
   client.onNotification('sentinel/aiScanState', (params: AIScanState) => {
-    isScanningAI = params.status === 'scanning';
-    flagsViewProvider?.setAIScanState(params);
+    isScanningAI = !!flagsViewProvider?.setAIScanState(params);
     updateFlagsUI();
   });
 
@@ -187,6 +208,10 @@ async function startLanguageClient(context: vscode.ExtensionContext): Promise<vo
 }
 
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
+  output = vscode.window.createOutputChannel('Watchtower Engine');
+  output.appendLine(`Watchtower v${context.extension.packageJSON.version} · ${process.platform} ${process.arch}`);
+  watchers = ['**/*.py', '**/.env*'].map(pattern => vscode.workspace.createFileSystemWatcher(pattern));
+  context.subscriptions.push(output, ...watchers);
   redGutterDecoration = vscode.window.createTextEditorDecorationType({
     gutterIconPath: createGutterDotIcon('#e51400'),
     gutterIconSize: '65%',
@@ -197,7 +222,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   });
   context.subscriptions.push(redGutterDecoration, yellowGutterDecoration);
 
-  flagsViewProvider = new SentinelFlagsViewProvider();
+  flagsViewProvider = new SentinelFlagsViewProvider(context.extensionUri, () => !!client?.isRunning());
   context.subscriptions.push(
     vscode.window.registerWebviewViewProvider(SentinelFlagsViewProvider.viewType, flagsViewProvider)
   );
@@ -233,7 +258,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         for (const d of diags) {
           const code = typeof d.code === 'string' ? d.code : String(d.code ?? 'SENTINEL');
           const tierLabel =
-            d.severity === vscode.DiagnosticSeverity.Error ? '🔴 Red Flag (Critical/Error)' : '🟡 Yellow Flag (Warning)';
+            d.severity === vscode.DiagnosticSeverity.Error ? 'Error' : 'Warning';
           const explanation = getRuleExplanation(code, d.message);
           md.appendMarkdown(`**${tierLabel} — \`${code}\`**\n\n`);
           md.appendMarkdown(`${d.message}\n\n`);
@@ -287,7 +312,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         },
         {
           label: '$(layout-sidebar-left) Open Watchtower Sidebar',
-          description: `${redCount} Red · ${yellowCount} Yellow`,
+          description: `${redCount} errors · ${yellowCount} warnings`,
           action: () => vscode.commands.executeCommand('sentinel.openFlagsPanel'),
         },
       ];
@@ -310,7 +335,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       }
 
       const picked = await vscode.window.showQuickPick(items, {
-        title: `Watchtower — ${enabled ? `${redCount} Red · ${yellowCount} Yellow` : 'Paused'}`,
+        title: `Watchtower — ${enabled ? `${redCount} errors · ${yellowCount} warnings` : 'Paused'}`,
         placeHolder: 'Jump to a finding or run an action',
       });
       if (picked?.action) {
@@ -335,7 +360,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       await configureAIProvider();
       flagsViewProvider?.refresh();
     }),
-    vscode.commands.registerCommand('sentinel.toggleAnalysis', async () => {
+    vscode.commands.registerCommand('sentinel.toggleAnalysis', () => changeEngine(async () => {
       const cfg = vscode.workspace.getConfiguration('sentinel');
       const next = !cfg.get<boolean>('enabled', true);
       const target = vscode.workspace.workspaceFolders?.length
@@ -343,7 +368,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         : vscode.ConfigurationTarget.Global;
       await cfg.update('enabled', next, target);
       if (!next && client) {
-        await client.stop();
+        await client.shutdownFor('pause');
         client = undefined;
         isScanningAI = false;
         flagsViewProvider?.setAIScanState({ status: 'idle' });
@@ -351,40 +376,43 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         await startLanguageClient(context);
       }
       updateFlagsUI();
-    }),
-    vscode.commands.registerCommand('sentinel.restartServer', async () => {
+    })),
+    vscode.commands.registerCommand('sentinel.restartServer', () => changeEngine(async () => {
+      if (!isAnalysisEnabled()) {
+        output.appendLine('Restart skipped because analysis is paused.');
+        return;
+      }
       if (client) {
-        await client.stop();
+        await client.shutdownFor('restart');
         client = undefined;
       }
       isScanningAI = false;
       flagsViewProvider?.setAIScanState({ status: 'idle' });
       await startLanguageClient(context);
-      void vscode.window.showInformationMessage('Sentinel analysis engine restarted.');
-    })
+    }))
   );
 
   context.subscriptions.push(
-    vscode.languages.onDidChangeDiagnostics(() => {
-      updateFlagsUI();
+    vscode.languages.onDidChangeDiagnostics(event => {
+      if (flagsViewProvider?.update(event.uris)) updateFlagsUI();
     }),
     vscode.window.onDidChangeActiveTextEditor(() => {
       updateFlagsUI();
     }),
-    vscode.workspace.onDidChangeTextDocument(() => {
-      flagsViewProvider?.refresh();
+    vscode.workspace.onDidChangeTextDocument(event => {
+      if (event.document === vscode.window.activeTextEditor?.document && event.contentChanges.length) flagsViewProvider?.refresh(350);
     }),
     vscode.workspace.onDidChangeConfiguration(() => {
       flagsViewProvider?.refresh();
     })
   );
 
-  await startLanguageClient(context);
+  await changeEngine(() => startLanguageClient(context));
 }
 
 export function deactivate(): Thenable<void> | undefined {
   if (!client) {
     return undefined;
   }
-  return client.stop();
+  return client.shutdownFor('deactivation');
 }

@@ -11,8 +11,10 @@
   - `AI-001` *(Error)*: Prompt injection risk from f-string interpolation in `system_prompt` or `"role": "system"` messages.
   - `ML-001` *(Warning)*: Data leakage from `.fit()` / `.fit_transform()` before `train_test_split()`.
   - `ML-002` *(Warning)*: PyTorch inference in `predict*` / `infer*` functions missing `torch.no_grad()` or `@torch.inference_mode()`.
-- **4-Tier Native Flag System**:
-  - **Red** (Critical/Error), **Yellow** (Warning), **Green** (Clean), and **Gray** (Muted inline via `# sentinel-ignore` or `# sentinel-ignore: <RuleID>`).
+- **Findings sidebar**
+  - Filter reported errors and warnings by severity, file, rule or message. Select Ignored to inspect inline directives in the current file.
+  - Use `/` to search, `j` and `k` to navigate, and Enter to expand a finding. Choose Go to line, Quick fix or Ignore. Ignore inserts a comment in your file.
+  - The ring counts open findings. Zero means no findings reported in scope. AI scans may send file contents to the configured provider. Set `sentinel.ai.deepScan` to `manual` to prevent automatic scans on save.
   - Native Activity Bar badge, color-coded editor gutter dots, hover explanations, and a compact Floating Control HUD (`Cmd+Shift+P` $\rightarrow$ `Watchtower: Toggle Floating Control`).
 - **One-Click Quick Fixes & AI Remediation**:
   - Instant deterministic fixes for `SEC-001`, `SEC-002` (`torch.load`), and `ML-002`.
