@@ -65,7 +65,7 @@ func (r *MLNoGradRule) scanBody(n *sitter.Node, fnName string, inNoGrad bool, pf
 		return
 	}
 
-	if n.Kind() == "call" && !inNoGrad {
+	if n.Kind() == "call" && !inNoGrad && inferenceTarget(n, pf.Source) {
 		*diags = append(*diags, model.Diagnostic{
 			RuleID:      r.ID(),
 			Category:    model.CategoryMLLeak,
@@ -110,6 +110,20 @@ func isNoGradWithStatement(withNode *sitter.Node, src []byte) bool {
 			if strings.Contains(text, "no_grad") || strings.Contains(text, "inference_mode") {
 				return true
 			}
+		}
+	}
+	return false
+}
+
+func inferenceTarget(n *sitter.Node, src []byte) bool {
+	fn := n.ChildByFieldName("function")
+	if fn == nil {
+		return false
+	}
+	name := strings.ToLower(fn.Utf8Text(src))
+	for _, part := range strings.Split(name, ".") {
+		if strings.Contains(part, "model") || part == "net" || part == "network" || part == "forward" || part == "torch" || part == "encoder" || part == "decoder" {
+			return true
 		}
 	}
 	return false

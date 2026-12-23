@@ -53,3 +53,5 @@ aside {margin-top:18px;padding:12px}
 #scan:hover:enabled {background:var(--vscode-button-hoverBackground)}
 #notice:empty {display:none}
 @media(max-width:260px){#summary{padding:7px;gap:5px}.line{flex-wrap:wrap}}
+nav {display:flex;gap:5px;margin-top:12px;flex-wrap:wrap}
+nav button {flex:1 0 auto;border-color:var(--edge);color:var(--accent);font-size:12px}

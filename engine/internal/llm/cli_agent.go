@@ -3,6 +3,7 @@ package llm
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os/exec"
 	"strings"
@@ -74,19 +75,31 @@ func (c *CLIAgentClient) runPrompt(ctx context.Context, prompt string) (string, 
 	}
 
 	cmd := exec.CommandContext(runCtx, bin, args...)
+	if c.Type == "codex-cli" {
+		cmd.Stdin = strings.NewReader(prompt)
+	}
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 
 	if err := cmd.Run(); err != nil {
-		errOut := strings.TrimSpace(stderr.String())
-		if runCtx.Err() == context.DeadlineExceeded {
-			return "", fmt.Errorf("%s timed out after %s: %s", c.Type, timeout, errOut)
+		name := strings.TrimSuffix(c.Type, "-cli")
+		detail := strings.ToLower(stderr.String())
+		switch {
+		case runCtx.Err() == context.DeadlineExceeded:
+			return "", fmt.Errorf("%s timed out after %s. Check the connection or try a smaller file", name, timeout)
+		case errors.Is(err, exec.ErrNotFound):
+			return "", fmt.Errorf("Watchtower cannot find %s. Install the %s CLI, then restart the analysis engine. If installed, check its location with 'which %s' in Terminal", name, name, name)
+		case strings.Contains(detail, "not logged in"), strings.Contains(detail, "authenticat"), strings.Contains(detail, "login"), strings.Contains(detail, "401"), strings.Contains(detail, "api key"):
+			return "", fmt.Errorf("%s is not logged in or its credentials expired. Run '%s' in Terminal and sign in, then retry", name, name)
+		case strings.Contains(detail, "quota"), strings.Contains(detail, "429"), strings.Contains(detail, "rate limit"):
+			return "", fmt.Errorf("%s usage limit reached. Check your plan or retry later", name)
+		case strings.Contains(detail, "network"), strings.Contains(detail, "connect"):
+			return "", fmt.Errorf("%s could not reach its service. Check your network and retry", name)
+		case strings.Contains(detail, "node:"):
+			return "", fmt.Errorf("%s could not start Node.js. Check your Node installation and restart the engine", name)
 		}
-		if errOut != "" {
-			return "", fmt.Errorf("%s failed (%v): %s (if unauthenticated, run %q interactively once to sign in)", c.Type, err, errOut, bin)
-		}
-		return "", fmt.Errorf("%s failed (%v)", c.Type, err)
+		return "", fmt.Errorf("%s failed (%v). Run '%s' in Terminal to check installation and sign-in", name, err, name)
 	}
 
 	return stdout.String(), nil
@@ -104,7 +117,7 @@ func (c *CLIAgentClient) commandArgs(prompt string) (string, []string, error) {
 		if bin == "" {
 			bin = "codex"
 		}
-		return bin, []string{"exec", prompt}, nil
+		return bin, []string{"exec", "--skip-git-repo-check", "--sandbox", "read-only", "-"}, nil
 	case "gemini-cli":
 		if bin == "" {
 			bin = "gemini"

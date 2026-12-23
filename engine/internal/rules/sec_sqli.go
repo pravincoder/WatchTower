@@ -48,6 +48,36 @@ func (r *SecSQLiRule) Evaluate(pf *parser.ParsedFile) ([]model.Diagnostic, error
 			return
 		}
 
+		// Resolve a direct assignment in the same basic block only.
+		if firstArg.Kind() == "identifier" {
+			stmt := callNode
+			for stmt.Parent() != nil && stmt.Parent().Kind() != "block" && stmt.Parent().Kind() != "module" {
+				stmt = stmt.Parent()
+			}
+			for prev := stmt.PrevNamedSibling(); prev != nil; prev = prev.PrevNamedSibling() {
+				if prev.Kind() == "comment" {
+					continue
+				}
+				if prev.Kind() != "expression_statement" {
+					break
+				}
+				assign := prev.NamedChild(0)
+				if assign == nil || assign.Kind() != "assignment" {
+					break
+				}
+				left := assign.ChildByFieldName("left")
+				if left == nil || left.Kind() != "identifier" {
+					break
+				}
+				if left.Utf8Text(pf.Source) == firstArg.Utf8Text(pf.Source) {
+					firstArg = assign.ChildByFieldName("right")
+					if firstArg == nil {
+						return
+					}
+					break
+				}
+			}
+		}
 		vulnerable := false
 		switch firstArg.Kind() {
 		case "string":

@@ -1,0 +1,1126 @@
+{
+  "version": "0.3.0",
+  "host": "darwin-arm64",
+  "requested": [
+    "static",
+    "editor",
+    "inflight",
+    "providers",
+    "setup",
+    "git",
+    "browser",
+    "vscode"
+  ],
+  "sha256": "e2128a55227cbfee1ffe20da85015e7cc24698614efc5cc3c47cfd81fadd0103",
+  "model": null,
+  "status": "BLOCKED",
+  "passed": 168,
+  "failed": 16,
+  "checks": [
+    {
+      "suite": "static",
+      "area": "static",
+      "name": "billing/sql.py",
+      "status": "PASS"
+    },
+    {
+      "suite": "static",
+      "area": "static",
+      "name": "billing/bound.py",
+      "status": "PASS"
+    },
+    {
+      "suite": "static",
+      "area": "static",
+      "name": "billing/concatenation.py",
+      "status": "PASS"
+    },
+    {
+      "suite": "static",
+      "area": "static",
+      "name": "billing/batch.py",
+      "status": "PASS"
+    },
+    {
+      "suite": "static",
+      "area": "static",
+      "name": "billing/literal.py",
+      "status": "PASS"
+    },
+    {
+      "suite": "static",
+      "area": "static",
+      "name": "billing/fixed_f_string.py",
+      "status": "PASS"
+    },
+    {
+      "suite": "static",
+      "area": "static",
+      "name": "billing/indirect.py",
+      "status": "FAIL"
+    },
+    {
+      "suite": "static",
+      "area": "static",
+      "name": "accounts/demo.py",
+      "status": "PASS"
+    },
+    {
+      "suite": "static",
+      "area": "static",
+      "name": "accounts/github.py",
+      "status": "PASS"
+    },
+    {
+      "suite": "static",
+      "area": "static",
+      "name": "accounts/aws.py",
+      "status": "PASS"
+    },
+    {
+      "suite": "static",
+      "area": "static",
+      "name": "accounts/env.py",
+      "status": "PASS"
+    },
+    {
+      "suite": "static",
+      "area": "static",
+      "name": "accounts/.env",
+      "status": "PASS"
+    },
+    {
+      "suite": "static",
+      "area": "static",
+      "name": "accounts/.env.local",
+      "status": "PASS"
+    },
+    {
+      "suite": "static",
+      "area": "static",
+      "name": "accounts/placeholder.py",
+      "status": "FAIL"
+    },
+    {
+      "suite": "static",
+      "area": "static",
+      "name": "accounts/docs.py",
+      "status": "PASS"
+    },
+    {
+      "suite": "static",
+      "area": "static",
+      "name": "accounts/entropy.py",
+      "status": "PASS"
+    },
+    {
+      "suite": "static",
+      "area": "static",
+      "name": "data/pickle.py",
+      "status": "PASS"
+    },
+    {
+      "suite": "static",
+      "area": "static",
+      "name": "data/load.py",
+      "status": "PASS"
+    },
+    {
+      "suite": "static",
+      "area": "static",
+      "name": "data/alias.py",
+      "status": "FAIL"
+    },
+    {
+      "suite": "static",
+      "area": "static",
+      "name": "data/job.py",
+      "status": "PASS"
+    },
+    {
+      "suite": "static",
+      "area": "static",
+      "name": "data/json.py",
+      "status": "PASS"
+    },
+    {
+      "suite": "static",
+      "area": "static",
+      "name": "data/torch.py",
+      "status": "PASS"
+    },
+    {
+      "suite": "static",
+      "area": "static",
+      "name": "data/torch_safe.py",
+      "status": "PASS"
+    },
+    {
+      "suite": "static",
+      "area": "static",
+      "name": "data/torch_false.py",
+      "status": "PASS"
+    },
+    {
+      "suite": "static",
+      "area": "static",
+      "name": "chat/system.py",
+      "status": "PASS"
+    },
+    {
+      "suite": "static",
+      "area": "static",
+      "name": "chat/message.py",
+      "status": "PASS"
+    },
+    {
+      "suite": "static",
+      "area": "static",
+      "name": "chat/user.py",
+      "status": "PASS"
+    },
+    {
+      "suite": "static",
+      "area": "static",
+      "name": "chat/static.py",
+      "status": "PASS"
+    },
+    {
+      "suite": "static",
+      "area": "static",
+      "name": "chat/empty.py",
+      "status": "PASS"
+    },
+    {
+      "suite": "static",
+      "area": "static",
+      "name": "training/bad.py",
+      "status": "PASS"
+    },
+    {
+      "suite": "static",
+      "area": "static",
+      "name": "training/good.py",
+      "status": "PASS"
+    },
+    {
+      "suite": "static",
+      "area": "static",
+      "name": "training/scope.py",
+      "status": "PASS"
+    },
+    {
+      "suite": "static",
+      "area": "static",
+      "name": "inference/bad.py",
+      "status": "PASS"
+    },
+    {
+      "suite": "static",
+      "area": "static",
+      "name": "inference/good.py",
+      "status": "PASS"
+    },
+    {
+      "suite": "static",
+      "area": "static",
+      "name": "inference/decorator.py",
+      "status": "PASS"
+    },
+    {
+      "suite": "static",
+      "area": "static",
+      "name": "inference/plain.py",
+      "status": "FAIL"
+    },
+    {
+      "suite": "static",
+      "area": "static",
+      "name": "editor/ignore.py",
+      "status": "PASS"
+    },
+    {
+      "suite": "static",
+      "area": "static",
+      "name": "editor/all.py",
+      "status": "PASS"
+    },
+    {
+      "suite": "static",
+      "area": "static",
+      "name": "editor/other_rule.py",
+      "status": "PASS"
+    },
+    {
+      "suite": "static",
+      "area": "static",
+      "name": "editor/inline.py",
+      "status": "PASS"
+    },
+    {
+      "suite": "static",
+      "area": "static",
+      "name": "editor/broken.py",
+      "status": "PASS"
+    },
+    {
+      "suite": "static",
+      "area": "static",
+      "name": "editor/empty.py",
+      "status": "PASS"
+    },
+    {
+      "suite": "static",
+      "area": "static",
+      "name": "editor/नमस्ते space.py",
+      "status": "PASS"
+    },
+    {
+      "suite": "static",
+      "area": "static",
+      "name": "editor/windows.py",
+      "status": "PASS"
+    },
+    {
+      "suite": "static",
+      "area": "static",
+      "name": "editor/notes.txt",
+      "status": "PASS"
+    },
+    {
+      "suite": "static",
+      "area": "static",
+      "name": "editor/combined.py",
+      "status": "PASS"
+    },
+    {
+      "suite": "static",
+      "area": "bulk",
+      "name": "Native • 241 files including 10,001 lines",
+      "status": "PASS"
+    },
+    {
+      "suite": "static",
+      "area": "bulk",
+      "name": "Clean rescan after fixing all 25 findings",
+      "status": "PASS"
+    },
+    {
+      "suite": "editor",
+      "area": "editor",
+      "name": "Initialize",
+      "status": "PASS"
+    },
+    {
+      "suite": "editor",
+      "area": "editor",
+      "name": "Unicode and space in file path",
+      "status": "PASS"
+    },
+    {
+      "suite": "editor",
+      "area": "editor",
+      "name": "AI fix fallback for pickle",
+      "status": "PASS"
+    },
+    {
+      "suite": "editor",
+      "area": "editor",
+      "name": "100 edits clear stale diagnostics",
+      "status": "PASS"
+    },
+    {
+      "suite": "editor",
+      "area": "editor",
+      "name": "Debounce emits one final result",
+      "status": "PASS"
+    },
+    {
+      "suite": "editor",
+      "area": "editor",
+      "name": "Close reloads disk version",
+      "status": "PASS"
+    },
+    {
+      "suite": "editor",
+      "area": "editor",
+      "name": "UTF-16 editor column after emoji",
+      "status": "FAIL"
+    },
+    {
+      "suite": "editor",
+      "area": "editor",
+      "name": "Graceful shutdown",
+      "status": "PASS"
+    },
+    {
+      "suite": "editor",
+      "area": "quickfix",
+      "name": "secret.py",
+      "status": "PASS"
+    },
+    {
+      "suite": "editor",
+      "area": "quickfix",
+      "name": "secret_no_import.py",
+      "status": "FAIL"
+    },
+    {
+      "suite": "editor",
+      "area": "quickfix",
+      "name": "utf_secret.py",
+      "status": "FAIL"
+    },
+    {
+      "suite": "editor",
+      "area": "quickfix",
+      "name": "Do not insert Python into .env",
+      "status": "FAIL"
+    },
+    {
+      "suite": "editor",
+      "area": "quickfix",
+      "name": "torch_basic.py",
+      "status": "PASS"
+    },
+    {
+      "suite": "editor",
+      "area": "quickfix",
+      "name": "torch_false.py",
+      "status": "FAIL"
+    },
+    {
+      "suite": "editor",
+      "area": "quickfix",
+      "name": "torch_trailing.py",
+      "status": "FAIL"
+    },
+    {
+      "suite": "editor",
+      "area": "quickfix",
+      "name": "predict.py",
+      "status": "PASS"
+    },
+    {
+      "suite": "editor",
+      "area": "quickfix",
+      "name": "class_predict.py",
+      "status": "PASS"
+    },
+    {
+      "suite": "editor",
+      "area": "ai-lifecycle",
+      "name": "Manual mode skips save",
+      "status": "PASS"
+    },
+    {
+      "suite": "editor",
+      "area": "ai-lifecycle",
+      "name": "Manual scan runs",
+      "status": "PASS"
+    },
+    {
+      "suite": "editor",
+      "area": "ai-lifecycle",
+      "name": "Static and AI findings merge",
+      "status": "PASS"
+    },
+    {
+      "suite": "editor",
+      "area": "ai-lifecycle",
+      "name": "Changing model invalidates cache",
+      "status": "PASS"
+    },
+    {
+      "suite": "editor",
+      "area": "ai-lifecycle",
+      "name": "Unchanged save uses cache",
+      "status": "PASS"
+    },
+    {
+      "suite": "editor",
+      "area": "ai-lifecycle",
+      "name": "Off skips save",
+      "status": "PASS"
+    },
+    {
+      "suite": "editor",
+      "area": "ai-lifecycle",
+      "name": "Off blocks manual requests",
+      "status": "FAIL"
+    },
+    {
+      "suite": "editor",
+      "area": "ai-lifecycle",
+      "name": "Mock AI fix returned as workspace edit",
+      "status": "PASS"
+    },
+    {
+      "suite": "inflight",
+      "area": "inflight",
+      "name": "aiFix discards response after code changes",
+      "status": "FAIL"
+    },
+    {
+      "suite": "inflight",
+      "area": "inflight",
+      "name": "aiDeepScan discards response after code changes",
+      "status": "FAIL"
+    },
+    {
+      "suite": "providers",
+      "area": "providers",
+      "name": "Selected patch only",
+      "status": "PASS"
+    },
+    {
+      "suite": "providers",
+      "area": "providers",
+      "name": "Bearer authentication and endpoint",
+      "status": "PASS"
+    },
+    {
+      "suite": "providers",
+      "area": "providers",
+      "name": "Valid AI note",
+      "status": "PASS"
+    },
+    {
+      "suite": "providers",
+      "area": "providers",
+      "name": "clean",
+      "status": "PASS"
+    },
+    {
+      "suite": "providers",
+      "area": "providers",
+      "name": "duplicate",
+      "status": "PASS"
+    },
+    {
+      "suite": "providers",
+      "area": "providers",
+      "name": "Mock invalid",
+      "status": "PASS"
+    },
+    {
+      "suite": "providers",
+      "area": "providers",
+      "name": "Mock wrong",
+      "status": "PASS"
+    },
+    {
+      "suite": "providers",
+      "area": "providers",
+      "name": "Mock 401",
+      "status": "PASS"
+    },
+    {
+      "suite": "providers",
+      "area": "providers",
+      "name": "Mock 403",
+      "status": "PASS"
+    },
+    {
+      "suite": "providers",
+      "area": "providers",
+      "name": "Mock 404",
+      "status": "PASS"
+    },
+    {
+      "suite": "providers",
+      "area": "providers",
+      "name": "Mock 429",
+      "status": "PASS"
+    },
+    {
+      "suite": "providers",
+      "area": "providers",
+      "name": "Mock 503",
+      "status": "PASS"
+    },
+    {
+      "suite": "providers",
+      "area": "providers",
+      "name": "No key https://api.openai.com/v1",
+      "status": "PASS"
+    },
+    {
+      "suite": "providers",
+      "area": "providers",
+      "name": "No key https://api.groq.com/openai/v1",
+      "status": "PASS"
+    },
+    {
+      "suite": "providers",
+      "area": "providers",
+      "name": "No key https://openrouter.ai/api/v1",
+      "status": "PASS"
+    },
+    {
+      "suite": "providers",
+      "area": "providers",
+      "name": "Missing claude",
+      "status": "PASS"
+    },
+    {
+      "suite": "providers",
+      "area": "providers",
+      "name": "Simulated claude invocation",
+      "status": "PASS"
+    },
+    {
+      "suite": "providers",
+      "area": "providers",
+      "name": "Missing codex",
+      "status": "PASS"
+    },
+    {
+      "suite": "providers",
+      "area": "providers",
+      "name": "Simulated codex invocation",
+      "status": "PASS"
+    },
+    {
+      "suite": "providers",
+      "area": "providers",
+      "name": "Missing gemini",
+      "status": "PASS"
+    },
+    {
+      "suite": "providers",
+      "area": "providers",
+      "name": "Simulated gemini invocation",
+      "status": "PASS"
+    },
+    {
+      "suite": "providers",
+      "area": "providers",
+      "name": "Offline provider",
+      "status": "PASS"
+    },
+    {
+      "suite": "setup",
+      "area": "setup",
+      "name": "Auto-Detect",
+      "status": "PASS"
+    },
+    {
+      "suite": "setup",
+      "area": "setup",
+      "name": "Claude Code",
+      "status": "PASS"
+    },
+    {
+      "suite": "setup",
+      "area": "setup",
+      "name": "OpenAI Codex",
+      "status": "PASS"
+    },
+    {
+      "suite": "setup",
+      "area": "setup",
+      "name": "Gemini CLI",
+      "status": "PASS"
+    },
+    {
+      "suite": "setup",
+      "area": "setup",
+      "name": "Cancel leaves settings unchanged",
+      "status": "PASS"
+    },
+    {
+      "suite": "setup",
+      "area": "setup",
+      "name": "Reject plaintext hosted endpoint",
+      "status": "PASS"
+    },
+    {
+      "suite": "setup",
+      "area": "setup",
+      "name": "OpenAI API wizard stores key outside settings",
+      "status": "PASS"
+    },
+    {
+      "suite": "setup",
+      "area": "setup",
+      "name": "Groq API wizard stores key outside settings",
+      "status": "PASS"
+    },
+    {
+      "suite": "setup",
+      "area": "setup",
+      "name": "OpenRouter API wizard stores key outside settings",
+      "status": "PASS"
+    },
+    {
+      "suite": "setup",
+      "area": "setup",
+      "name": "Credential isolated by provider URL",
+      "status": "PASS"
+    },
+    {
+      "suite": "setup",
+      "area": "setup",
+      "name": "No hosted credential sent to Ollama",
+      "status": "PASS"
+    },
+    {
+      "suite": "git",
+      "area": "git",
+      "name": "First commit pending",
+      "status": "PASS"
+    },
+    {
+      "suite": "git",
+      "area": "git",
+      "name": "Clean checkout",
+      "status": "PASS"
+    },
+    {
+      "suite": "git",
+      "area": "git",
+      "name": "Staged signature",
+      "status": "PASS"
+    },
+    {
+      "suite": "git",
+      "area": "git",
+      "name": "Unstaged function body",
+      "status": "PASS"
+    },
+    {
+      "suite": "git",
+      "area": "git",
+      "name": "Removed function still called",
+      "status": "PASS"
+    },
+    {
+      "suite": "git",
+      "area": "git",
+      "name": "Nested method",
+      "status": "PASS"
+    },
+    {
+      "suite": "git",
+      "area": "git",
+      "name": "Aliased function",
+      "status": "PASS"
+    },
+    {
+      "suite": "git",
+      "area": "git",
+      "name": "Aliased module in test",
+      "status": "PASS"
+    },
+    {
+      "suite": "git",
+      "area": "git",
+      "name": "Two broken positional callers",
+      "status": "PASS"
+    },
+    {
+      "suite": "git",
+      "area": "git",
+      "name": "No collision with vendor module",
+      "status": "PASS"
+    },
+    {
+      "suite": "git",
+      "area": "git",
+      "name": "Avoid guessing unpacked or keyword arguments",
+      "status": "PASS"
+    },
+    {
+      "suite": "git",
+      "area": "git",
+      "name": "Same-named modules in two packages",
+      "status": "PASS"
+    },
+    {
+      "suite": "git",
+      "area": "git",
+      "name": "Git ignored file",
+      "status": "PASS"
+    },
+    {
+      "suite": "git",
+      "area": "git",
+      "name": "Untracked path with spaces",
+      "status": "PASS"
+    },
+    {
+      "suite": "git",
+      "area": "git",
+      "name": "Skip unchanged diagnostic",
+      "status": "PASS"
+    },
+    {
+      "suite": "git",
+      "area": "git",
+      "name": "Numbered patch for staged file",
+      "status": "PASS"
+    },
+    {
+      "suite": "git",
+      "area": "git",
+      "name": "Skip large source",
+      "status": "PASS"
+    },
+    {
+      "suite": "git",
+      "area": "git",
+      "name": "Skip symlink",
+      "status": "PASS"
+    },
+    {
+      "suite": "git",
+      "area": "git",
+      "name": "Patch limit",
+      "status": "PASS"
+    },
+    {
+      "suite": "git",
+      "area": "git",
+      "name": "Incomplete syntax warning",
+      "status": "PASS"
+    },
+    {
+      "suite": "git",
+      "area": "git",
+      "name": "Shared default",
+      "status": "PASS"
+    },
+    {
+      "suite": "git",
+      "area": "git",
+      "name": "Error handling",
+      "status": "PASS"
+    },
+    {
+      "suite": "git",
+      "area": "git",
+      "name": "Test suggestion",
+      "status": "PASS"
+    },
+    {
+      "suite": "git",
+      "area": "git",
+      "name": "Duplicate body",
+      "status": "PASS"
+    },
+    {
+      "suite": "git",
+      "area": "git",
+      "name": "SEC-002",
+      "status": "PASS"
+    },
+    {
+      "suite": "git",
+      "area": "git",
+      "name": "Test call prevents test suggestion",
+      "status": "PASS"
+    },
+    {
+      "suite": "browser",
+      "area": "browser",
+      "name": "Severity total excludes ignored",
+      "status": "PASS"
+    },
+    {
+      "suite": "browser",
+      "area": "browser",
+      "name": "Page bounded to 40",
+      "status": "PASS"
+    },
+    {
+      "suite": "browser",
+      "area": "browser",
+      "name": "Show more",
+      "status": "PASS"
+    },
+    {
+      "suite": "browser",
+      "area": "browser",
+      "name": "Markup rendered as plain text",
+      "status": "PASS"
+    },
+    {
+      "suite": "browser",
+      "area": "browser",
+      "name": "Current file filter",
+      "status": "PASS"
+    },
+    {
+      "suite": "browser",
+      "area": "browser",
+      "name": "Severity filter",
+      "status": "PASS"
+    },
+    {
+      "suite": "browser",
+      "area": "browser",
+      "name": "Filtered jump routes to correct row",
+      "status": "PASS"
+    },
+    {
+      "suite": "browser",
+      "area": "browser",
+      "name": "Filtered fix routes to correct row",
+      "status": "PASS"
+    },
+    {
+      "suite": "browser",
+      "area": "browser",
+      "name": "Filtered ignore routes to correct row",
+      "status": "PASS"
+    },
+    {
+      "suite": "browser",
+      "area": "browser",
+      "name": "Keep query and expansion on refresh",
+      "status": "PASS"
+    },
+    {
+      "suite": "browser",
+      "area": "browser",
+      "name": "Clear text and severity",
+      "status": "PASS"
+    },
+    {
+      "suite": "browser",
+      "area": "browser",
+      "name": "Ignored list",
+      "status": "PASS"
+    },
+    {
+      "suite": "browser",
+      "area": "browser",
+      "name": "Search shortcut",
+      "status": "PASS"
+    },
+    {
+      "suite": "browser",
+      "area": "browser",
+      "name": "setup message",
+      "status": "PASS"
+    },
+    {
+      "suite": "browser",
+      "area": "browser",
+      "name": "toggle message",
+      "status": "PASS"
+    },
+    {
+      "suite": "browser",
+      "area": "browser",
+      "name": "scan message",
+      "status": "PASS"
+    },
+    {
+      "suite": "browser",
+      "area": "browser",
+      "name": "impact message",
+      "status": "PASS"
+    },
+    {
+      "suite": "browser",
+      "area": "browser",
+      "name": "review message",
+      "status": "PASS"
+    },
+    {
+      "suite": "browser",
+      "area": "browser",
+      "name": "Running scan disables submit",
+      "status": "PASS"
+    },
+    {
+      "suite": "browser",
+      "area": "browser",
+      "name": "Provider error visible",
+      "status": "PASS"
+    },
+    {
+      "suite": "browser",
+      "area": "browser",
+      "name": "Paused analysis disables scan",
+      "status": "PASS"
+    },
+    {
+      "suite": "browser",
+      "area": "browser",
+      "name": "Non Python document disables scan",
+      "status": "PASS"
+    },
+    {
+      "suite": "browser",
+      "area": "browser",
+      "name": "Off disables sidebar scan",
+      "status": "FAIL"
+    },
+    {
+      "suite": "browser",
+      "area": "browser",
+      "name": "Offline engine can be restarted with cached findings",
+      "status": "FAIL"
+    },
+    {
+      "suite": "browser",
+      "area": "browser",
+      "name": "Narrow sidebar fits",
+      "status": "PASS"
+    },
+    {
+      "suite": "browser",
+      "area": "browser",
+      "name": "One card per change",
+      "status": "PASS"
+    },
+    {
+      "suite": "browser",
+      "area": "browser",
+      "name": "Patch preview",
+      "status": "PASS"
+    },
+    {
+      "suite": "browser",
+      "area": "browser",
+      "name": "AI targets selected patch",
+      "status": "PASS"
+    },
+    {
+      "suite": "browser",
+      "area": "browser",
+      "name": "Stale review blocks AI",
+      "status": "PASS"
+    },
+    {
+      "suite": "browser",
+      "area": "browser",
+      "name": "Breaking changes sorted first",
+      "status": "PASS"
+    },
+    {
+      "suite": "browser",
+      "area": "browser",
+      "name": "Caller navigation",
+      "status": "PASS"
+    },
+    {
+      "suite": "browser",
+      "area": "browser",
+      "name": "Narrow impact panel fits",
+      "status": "PASS"
+    },
+    {
+      "suite": "browser",
+      "area": "browser",
+      "name": "No page exceptions",
+      "status": "PASS"
+    },
+    {
+      "suite": "vscode",
+      "area": "vscode",
+      "name": "Installed VSIX activates",
+      "status": "PASS"
+    },
+    {
+      "suite": "vscode",
+      "area": "vscode",
+      "name": "Python detection",
+      "status": "PASS"
+    },
+    {
+      "suite": "vscode",
+      "area": "vscode",
+      "name": "Hover explains finding",
+      "status": "PASS"
+    },
+    {
+      "suite": "vscode",
+      "area": "vscode",
+      "name": "Quick Fix menu",
+      "status": "PASS"
+    },
+    {
+      "suite": "vscode",
+      "area": "vscode",
+      "name": "Sidebar focus command completes",
+      "status": "PASS"
+    },
+    {
+      "suite": "vscode",
+      "area": "vscode",
+      "name": "Problems command completes",
+      "status": "PASS"
+    },
+    {
+      "suite": "vscode",
+      "area": "vscode",
+      "name": "Pause clears diagnostics",
+      "status": "PASS"
+    },
+    {
+      "suite": "vscode",
+      "area": "vscode",
+      "name": "Resume restores diagnostics",
+      "status": "PASS"
+    },
+    {
+      "suite": "vscode",
+      "area": "vscode",
+      "name": "Concurrent restart recovers",
+      "status": "PASS"
+    },
+    {
+      "suite": "vscode",
+      "area": "vscode",
+      "name": "Saving correction removes finding",
+      "status": "PASS"
+    },
+    {
+      "suite": "vscode",
+      "area": "vscode",
+      "name": "Manual mode keeps saves local",
+      "status": "PASS"
+    },
+    {
+      "suite": "vscode",
+      "area": "vscode",
+      "name": "Manual AI command reaches mock and displays comment",
+      "status": "PASS"
+    },
+    {
+      "suite": "vscode",
+      "area": "vscode",
+      "name": "On-save scan from real VS Code",
+      "status": "PASS"
+    },
+    {
+      "suite": "vscode",
+      "area": "vscode",
+      "name": "Off skips automatic scan",
+      "status": "PASS"
+    },
+    {
+      "suite": "vscode",
+      "area": "vscode",
+      "name": "Off blocks manual scan in VS Code",
+      "status": "FAIL"
+    },
+    {
+      "suite": "vscode",
+      "area": "vscode",
+      "name": "reviewChanges",
+      "status": "PASS"
+    },
+    {
+      "suite": "vscode",
+      "area": "vscode",
+      "name": "changeImpact",
+      "status": "PASS"
+    }
+  ],
+  "errors": {}
+}

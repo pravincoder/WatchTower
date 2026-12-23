@@ -106,8 +106,12 @@ func TestBuildDeterministicFix(t *testing.T) {
 				t.Errorf("Title: got %q, want %q", action.Title, tc.wantTitle)
 			}
 			edits := action.Edit.Changes[uri]
-			if len(edits) != 1 {
-				t.Fatalf("expected 1 TextEdit, got %d", len(edits))
+			if tc.diag.Code == "SEC-002" {
+				if len(edits) != 1 {
+					t.Fatal(edits)
+				}
+			} else if len(edits) != 2 || edits[1].NewText != map[string]string{"SEC-001": "import os\n", "ML-002": "import torch\n"}[tc.diag.Code] {
+				t.Fatalf("missing dependency edit: %+v", edits)
 			}
 			if edits[0].Range != tc.wantRange {
 				t.Errorf("Range: got %+v, want %+v", edits[0].Range, tc.wantRange)
@@ -116,5 +120,32 @@ func TestBuildDeterministicFix(t *testing.T) {
 				t.Errorf("NewText: got %q, want %q", edits[0].NewText, tc.wantText)
 			}
 		})
+	}
+}
+
+func TestTorchArgumentEdits(t *testing.T) {
+	const uri = "file:///example.py"
+	for _, tc := range []struct{ source, want string }{
+		{"torch.load(path, weights_only=False)", "torch.load(path, weights_only=True)"},
+		{"torch.load(\n    path, # keep me\n)", "torch.load(\n    path, weights_only=True, # keep me\n)"},
+		{"torch.load(path, **options)", ""},
+		{"torch.load(path, weights_only=flag)", ""},
+	} {
+		d := model.LSPDiagnostic{Code: "SEC-002", Message: "torch.load", Range: model.LSPRange{End: model.PositionAt(tc.source, len(tc.source))}}
+		action := BuildDeterministicFix(uri, []byte(tc.source), d)
+		if tc.want == "" {
+			if action != nil {
+				t.Errorf("unexpected edit for %s", tc.source)
+			}
+			continue
+		}
+		if action == nil || len(action.Edit.Changes[uri]) != 1 {
+			t.Fatalf("expected one edit for %s", tc.source)
+		}
+		edit := action.Edit.Changes[uri][0]
+		a, b, ok := model.ByteRange(tc.source, edit.Range)
+		if !ok || tc.source[:a]+edit.NewText+tc.source[b:] != tc.want {
+			t.Errorf("wrong edit for %s: %+v", tc.source, edit)
+		}
 	}
 }

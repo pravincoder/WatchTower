@@ -26,8 +26,7 @@ func GenerateAndVerifyFix(
 	for attempt := 1; attempt <= maxFixAttempts; attempt++ {
 		candidate, err := p.SuggestFix(ctx, ruleID, currentMessage, currentSnippet)
 		if err != nil {
-			lastErr = err
-			continue
+			return "", err
 		}
 
 		if verify == nil {

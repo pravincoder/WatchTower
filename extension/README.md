@@ -2,6 +2,12 @@
 
 **Watchtower** is a fast, local-first static analysis and AI-assisted security extension for Python and `.env` files, powered by a Go + Tree-sitter AST engine and an optional hybrid AI/LLM deep audit.
 
+## Desktop compatibility
+
+The universal VSIX includes native engines for Windows, macOS and Linux on x64 and ARM64. Watchtower selects the engine on the machine running the VS Code extension host. Go and Python installations are unnecessary for static checks. Browser-only editors and 32-bit hosts are unsupported.
+
+If you previously set `sentinel.binaryPath` to an engine from another device, reset that setting to use the bundled engine. Check **Output → Watchtower Engine** for the selected platform and file. On Windows, the engine filename is `sentinel.exe`.
+
 ## Key Features
 
 - **Instant AST Security & ML Rules (~1ms)**:
@@ -36,6 +42,23 @@
 | `sentinel.ai.provider` | `"auto"` | `"auto"`, `"openai_compat"`, `"claude-cli"`, `"codex-cli"`, or `"gemini-cli"`. |
 | `sentinel.ai.baseUrl` | `"http://localhost:11434/v1"` | OpenAI-compatible base URL. |
 | `sentinel.ai.model` | `"qwen2.5-coder:7b"` | Model identifier for OpenAI-compatible APIs. |
-| `sentinel.ai.apiKey` | `""` | Optional API key for hosted providers. |
+| `sentinel.ai.apiKey` | `""` | Legacy plaintext key. Prefer Configure AI to save a key in SecretStorage. |
 | `sentinel.ai.deepScan` | `"onSave"` | `"onSave"`, `"manual"`, or `"off"`. |
 | `sentinel.binaryPath` | `""` | Optional custom path to the `sentinel` Go binary. |
+
+## AI connection troubleshooting
+
+- On macOS, Watchtower starts /Applications/Ollama.app on demand for the standard local port 11434. Select an installed chat model in **Watchtower: Configure AI Provider & Model**. If startup fails, open the app or use `ollama serve`.
+- CLI providers need their own sign-in. Watchtower checks the inherited PATH and common Homebrew, npm, nvm and local install locations, including Codex bundled with ChatGPT on macOS. Restart the analysis engine after installing a CLI. Auto mode can select a signed-in CLI and send code to its service. Choose Ollama explicitly for local scans.
+- Hosted presets require HTTPS. New keys are saved in VS Code SecretStorage for the chosen base URL. An empty key prompt keeps the stored key. For the built-in hosted endpoints, `SENTINEL_AI_API_KEY` is a fallback if VS Code inherited it at launch. Remove any old plaintext keys from settings after saving them in the wizard.
+- Check **Output → Watchtower Engine** for scan results and errors. Set `sentinel.ai.deepScan` to `manual` to avoid automatic scans on save.
+
+## Review Python changes
+
+Open a trusted Git workspace, save your Python edits, and choose **Review changes** or **Change impact** in Watchtower. The commands are also available as **Watchtower: Review Git Changes** and **Watchtower: Analyze Change Impact**. Refresh after saving or switching branches.
+
+- **Review changes** compares saved Python files against HEAD. It includes untracked files that Git has not ignored and the combined result of staged and unstaged edits. The report includes patch previews, local checks and test suggestions.
+- **Change impact** lists changed definitions, estimated callers and calls from test files. Select a location to open it. Watchtower does not run the tests or prove that a caller is broken.
+- **Review patch with AI** appears inside Preview patch. After confirmation, the configured provider receives the selected patch, including removed lines. Review it for secrets first. This command does not edit code. Existing AI Deep Scan settings are independent.
+
+This is an on-demand snapshot. Files over 1 MiB and symbolic links are skipped. Patch preview and AI review require a patch no larger than 24,000 bytes. AI comments must reference added lines. Git renames appear as removal and addition. Dynamic calls, indirect tests and complex import patterns can be missed.

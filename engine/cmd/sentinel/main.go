@@ -24,6 +24,8 @@ func run(args []string) int {
 	}
 
 	switch args[0] {
+	case "review", "review-ai":
+		return runReview(args[0] == "review-ai")
 	case "scan":
 		return runScan(args[1:])
 	case "serve":
@@ -38,6 +40,7 @@ func printUsage() {
 	fmt.Fprintln(os.Stderr, "Usage:")
 	fmt.Fprintln(os.Stderr, "  sentinel scan --path <dir> [--format json|text]")
 	fmt.Fprintln(os.Stderr, "  sentinel serve")
+	fmt.Fprintln(os.Stderr, "  sentinel review  (run from a Git root)")
 }
 
 func runServe() int {

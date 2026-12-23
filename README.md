@@ -1,6 +1,6 @@
 # Watchtower (`code-assist`)
 
-Deterministic, local-first AST security and AI/ML hygiene static analysis engine written in Go using [Tree-sitter](https://tree-sitter.github.io/tree-sitter/), paired with the **Watchtower** VS Code extension (`v0.1.0`).
+Deterministic, local-first AST security and AI/ML hygiene static analysis engine written in Go using [Tree-sitter](https://tree-sitter.github.io/tree-sitter/), paired with the **Watchtower** VS Code extension.
 
 ## Repository Structure
 
@@ -36,3 +36,22 @@ go build -o sentinel ./cmd/sentinel
 # Language Server Protocol mode (stdio)
 ./sentinel serve
 ```
+
+
+## Build the universal VSIX
+
+Use macOS with Xcode command line tools, Go matching engine/go.mod, Node 22+, Python 3 and Zig 0.14.1. The Tree-sitter parser uses C, so these builds enable CGO. Linux uses static musl linking. Windows uses the GNU Windows toolchain bundled with Zig.
+
+```bash
+npm ci --prefix extension
+bash scripts/build-engines.sh
+bash scripts/package-universal.sh
+```
+
+Set ZIG to an absolute Zig executable path if needed. The packaging script checks for all six engines, verifies the executable headers in the VSIX, and runs the local language server from the archive. Use the resulting universal VSIX for both registries. Avoid passing a platform target when packaging it. The compatibility workflow also tests the package on native runners. It does not publish releases.
+
+See [the Git review code guide](docs/change-review.md) for the implementation, conventions and test steps.
+
+## Regression tests and release decisions
+
+See the [hands-on testing guide](docs/release-testing.md) for setup, a worked debugging exercise and release criteria. Use `python3 qa/run.py --only editor` to test an existing universal package. Run `bash scripts/release-check.sh --compare qa/baselines/0.3.0.json` on the Mac builder before a release. The check never publishes. Inspect the report path printed by the runner.

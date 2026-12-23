@@ -45,6 +45,13 @@ type WorkspaceFolder struct {
 
 // InitializeParams captures the client initialization parameters.
 type InitializeParams struct {
+	Capabilities struct {
+		Workspace struct {
+			WorkspaceEdit struct {
+				DocumentChanges bool `json:"documentChanges"`
+			} `json:"workspaceEdit"`
+		} `json:"workspace"`
+	} `json:"capabilities"`
 	ProcessID        int               `json:"processId,omitempty"`
 	RootURI          string            `json:"rootUri,omitempty"`
 	RootPath         string            `json:"rootPath,omitempty"`
@@ -119,6 +126,7 @@ type LSPDiagnostic = model.LSPDiagnostic
 
 // PublishDiagnosticsParams is the payload for textDocument/publishDiagnostics notifications.
 type PublishDiagnosticsParams struct {
+	Version     *int            `json:"version,omitempty"`
 	URI         string          `json:"uri"`
 	Diagnostics []LSPDiagnostic `json:"diagnostics"`
 }

@@ -1,0 +1,42 @@
+:root {
+  --edge:var(--vscode-panel-border, #8885);
+  --muted:var(--vscode-descriptionForeground);
+  --accent:var(--vscode-textLink-foreground);
+  --surface:color-mix(in srgb,var(--vscode-foreground) 4%,var(--vscode-editor-background));
+}
+body {font:var(--vscode-font-size)/1.55 var(--vscode-font-family);color:var(--vscode-foreground)}
+main {max-width:900px;margin:32px auto 60px;overflow-wrap:anywhere}
+header,nav,h2,.ref,.note {display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,.ref {justify-content:space-between}
+header small {letter-spacing:1.5px;color:var(--accent);font-weight:600}
+h1,h2 {margin:3px 0;font-weight:600}
+h1 {font-size:24px}
+h2 {font-size:15px}
+h2 span {flex:1 1 160px}
+p,small,#metrics span,.muted {color:var(--muted)}
+p {margin:6px 0 12px}
+small {font-size:12px}
+button {font:inherit;padding:6px 12px;border:1px solid var(--edge);border-radius:6px;background:none;color:inherit;cursor:pointer}
+button:disabled {opacity:.6;cursor:default}
+button:enabled:hover {background:var(--vscode-list-hoverBackground)}
+:focus-visible {outline:1px solid var(--vscode-focusBorder)}
+#metrics {display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin:22px 0}
+#metrics div,article {border:1px solid var(--edge);border-radius:10px;background:var(--surface);padding:15px 18px}
+strong {display:block;font-size:23px;font-weight:600;font-variant-numeric:tabular-nums}
+nav {border-bottom:1px solid var(--edge);gap:6px}
+nav button {border:0;border-radius:0;padding:9px;border-bottom:2px solid transparent}
+nav [aria-pressed=true] {border-color:var(--accent);color:var(--accent)}
+#status {margin:14px 0}
+article {margin-bottom:12px}
+.add {color:var(--vscode-gitDecoration-addedResourceForeground,#75bb86)}
+.remove {color:var(--vscode-gitDecoration-deletedResourceForeground,#e48787)}
+.warn {color:var(--vscode-editorWarning-foreground)}
+.link,.accent,summary {color:var(--accent)}
+.link {border:none;padding:2px 0;overflow-wrap:anywhere;text-align:left}
+.primary {background:var(--vscode-button-background);color:var(--vscode-button-foreground)}
+.note,.ref,details {border-top:1px solid var(--edge);margin-top:10px;padding-top:10px}
+.note {row-gap:2px}
+.note p {flex-basis:100%;color:inherit;margin:1px 0}
+summary {cursor:pointer}
+code,pre {display:block;font:13px/1.6 var(--vscode-editor-font-family);white-space:pre-wrap;overflow-wrap:anywhere}
+pre {max-height:340px;overflow:auto;padding:12px;background:var(--vscode-editor-background)}

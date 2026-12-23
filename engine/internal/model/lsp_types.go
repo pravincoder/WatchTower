@@ -28,8 +28,17 @@ type TextEdit struct {
 }
 
 // WorkspaceEdit represents changes to many resources managed in the workspace.
+type DocumentEdit struct {
+	TextDocument struct {
+		URI     string `json:"uri"`
+		Version int    `json:"version"`
+	} `json:"textDocument"`
+	Edits []TextEdit `json:"edits"`
+}
+
 type WorkspaceEdit struct {
-	Changes map[string][]TextEdit `json:"changes,omitempty"`
+	DocumentChanges []DocumentEdit        `json:"documentChanges,omitempty"`
+	Changes         map[string][]TextEdit `json:"changes,omitempty"`
 }
 
 // Command represents a reference to a command.

@@ -91,7 +91,10 @@ export class SentinelFlagsViewProvider implements vscode.WebviewViewProvider {
   }
 
   setAIScanState(state: AIScanState) {
-    if (state.status === 'idle') this.scans.clear();
+    if (state.status === 'idle') {
+      if (state.uri) this.scans.delete(vscode.Uri.parse(state.uri).toString());
+      else this.scans.clear();
+    }
     else if (state.uri) this.scans.set(vscode.Uri.parse(state.uri).toString(), state);
     return [...this.scans.values()].some(s => s.status === 'scanning');
   }
@@ -107,6 +110,8 @@ export class SentinelFlagsViewProvider implements vscode.WebviewViewProvider {
     web.onDidReceiveMessage(async msg => {
       if (view !== this.view) return;
       switch (msg.type) {
+        case 'impact': return vscode.commands.executeCommand('sentinel.changeImpact');
+        case 'review': return vscode.commands.executeCommand('sentinel.reviewChanges');
         case 'ready': return this.refresh();
         case 'toggle': return vscode.commands.executeCommand('sentinel.toggleAnalysis');
         case 'setup': return vscode.commands.executeCommand('sentinel.configureAI');

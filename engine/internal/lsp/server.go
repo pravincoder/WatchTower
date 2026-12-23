@@ -37,6 +37,9 @@ type Server struct {
 	rootURIs []string
 
 	mu           sync.Mutex
+	versions     map[string]int
+	versioned    bool
+	fixCancels   map[string]context.CancelFunc
 	documents    map[string]string
 	timers       map[string]*time.Timer
 	tier1Diags   map[string][]model.Diagnostic
@@ -55,6 +58,8 @@ func NewServer(r io.Reader, w io.Writer, engine *rules.Engine) *Server {
 	return &Server{
 		conn:         NewConn(r, w),
 		engine:       engine,
+		versions:     make(map[string]int),
+		fixCancels:   make(map[string]context.CancelFunc),
 		documents:    make(map[string]string),
 		timers:       make(map[string]*time.Timer),
 		tier1Diags:   make(map[string][]model.Diagnostic),
@@ -138,6 +143,7 @@ func (s *Server) handleMessage(msg *RPCMessage) (bool, error) {
 		s.rootURIs = roots
 		s.mu.Unlock()
 
+		s.versioned = params.Capabilities.Workspace.WorkspaceEdit.DocumentChanges
 		res := InitializeResult{
 			Capabilities: ServerCapabilities{
 				TextDocumentSync:   1,
@@ -179,6 +185,8 @@ func (s *Server) handleMessage(msg *RPCMessage) (bool, error) {
 		text := params.TextDocument.Text
 
 		s.mu.Lock()
+		s.cancelPending(uri)
+		s.versions[uri] = params.TextDocument.Version
 		s.documents[uri] = text
 		s.mu.Unlock()
 
@@ -197,7 +205,10 @@ func (s *Server) handleMessage(msg *RPCMessage) (bool, error) {
 		text := params.ContentChanges[len(params.ContentChanges)-1].Text
 
 		s.mu.Lock()
+		s.cancelPending(uri)
+		s.versions[uri] = params.TextDocument.Version
 		s.documents[uri] = text
+		delete(s.tier1Diags, uri)
 		if existing, ok := s.timers[uri]; ok {
 			existing.Stop()
 		}
@@ -224,7 +235,9 @@ func (s *Server) handleMessage(msg *RPCMessage) (bool, error) {
 			existing.Stop()
 			delete(s.timers, uri)
 		}
-		if params.Text != nil {
+		if params.Text != nil && s.documents[uri] != *params.Text {
+			s.cancelPending(uri)
+			delete(s.tier1Diags, uri)
 			s.documents[uri] = *params.Text
 		}
 		text, ok := s.documents[uri]
@@ -260,10 +273,9 @@ func (s *Server) handleMessage(msg *RPCMessage) (bool, error) {
 			existing.Stop()
 			delete(s.timers, uri)
 		}
-		if cancel, ok := s.aiCancels[uri]; ok {
-			cancel()
-			delete(s.aiCancels, uri)
-		}
+		s.cancelPending(uri)
+		delete(s.versions, uri)
+		delete(s.aiCache, uri)
 		delete(s.documents, uri)
 		s.mu.Unlock()
 
@@ -324,6 +336,19 @@ func (s *Server) handleMessage(msg *RPCMessage) (bool, error) {
 	}
 }
 
+// Caller holds mu. Invalidate pending work even when the new text is identical.
+func (s *Server) cancelPending(uri string) {
+	if cancel := s.fixCancels[uri]; cancel != nil {
+		cancel()
+		delete(s.fixCancels, uri)
+	}
+	if cancel := s.aiCancels[uri]; cancel != nil {
+		cancel()
+		delete(s.aiCancels, uri)
+		_ = s.conn.SendNotification("sentinel/aiScanState", map[string]string{"status": "idle", "uri": uri})
+	}
+}
+
 func (s *Server) updateLLMConfig(rawSettings json.RawMessage) {
 	if len(rawSettings) == 0 {
 		return
@@ -351,6 +376,7 @@ func (s *Server) updateLLMConfig(rawSettings json.RawMessage) {
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	previous := s.llmConfig
 	if ai.Provider != nil {
 		s.llmConfig.ProviderType = *ai.Provider
 	}
@@ -363,8 +389,27 @@ func (s *Server) updateLLMConfig(rawSettings json.RawMessage) {
 	if ai.APIKey != nil {
 		s.llmConfig.APIKey = *ai.APIKey
 	}
+	changed := previous != s.llmConfig
 	if ai.DeepScan != nil && *ai.DeepScan != "" {
 		s.deepScanMode = *ai.DeepScan
+	}
+	if changed {
+		for uri, cancel := range s.fixCancels {
+			cancel()
+			delete(s.fixCancels, uri)
+		}
+	}
+	if changed || s.deepScanMode == "off" {
+		for uri, cancel := range s.aiCancels {
+			cancel()
+			delete(s.aiCancels, uri)
+		}
+		for uri := range s.aiCache {
+			delete(s.aiCache, uri)
+			if text, open := s.documents[uri]; open {
+				s.publishLocked(uri, text)
+			}
+		}
 	}
 }
 
@@ -381,7 +426,11 @@ func (s *Server) buildCodeActions(params CodeActionParams) []CodeAction {
 
 	s.mu.Lock()
 	text, ok := s.documents[uri]
+	version := s.versions[uri]
 	s.mu.Unlock()
+	if !strings.HasSuffix(uri, ".py") {
+		return []CodeAction{}
+	}
 
 	if !ok {
 		if p, err := uriToPath(uri); err == nil {
@@ -404,6 +453,9 @@ func (s *Server) buildCodeActions(params CodeActionParams) []CodeAction {
 		}
 
 		snippet := extractRangeText(text, diag.Range)
+		if snippet == "" || diag.Code == "SEC-001" {
+			continue
+		}
 		actions = append(actions, CodeAction{
 			Title:       "Sentinel: Fix with AI",
 			Kind:        "quickfix",
@@ -411,7 +463,7 @@ func (s *Server) buildCodeActions(params CodeActionParams) []CodeAction {
 			Command: &Command{
 				Title:     "Sentinel: Fix with AI",
 				Command:   "sentinel.aiFix",
-				Arguments: []any{uri, diag.Range, diag.Code, diag.Message, snippet},
+				Arguments: []any{uri, diag.Range, diag.Code, diag.Message, snippet, version},
 			},
 		})
 	}
@@ -453,11 +505,25 @@ func (s *Server) executeAIFix(args []json.RawMessage) {
 
 	s.mu.Lock()
 	cfg := s.llmConfig
+	text, open := s.documents[uri]
+	version := s.versions[uri]
+	a, b, valid := model.ByteRange(text, rng)
+	var expected int
+	if !open || !valid || snippet == "" || !strings.HasSuffix(uri, ".py") || text[a:b] != snippet || (len(args) > 5 && (json.Unmarshal(args[5], &expected) != nil || expected != version)) {
+		s.mu.Unlock()
+		return
+	}
+	if old := s.fixCancels[uri]; old != nil {
+		old()
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	s.fixCancels[uri] = cancel
 	s.mu.Unlock()
 
 	provider := llm.NewProvider(cfg)
-	fixed, err := llm.GenerateAndVerifyFix(context.Background(), provider, ruleID, message, snippet, func(candidate string) error {
-		pf, parseErr := parser.ParsePythonFile("fix.py", []byte(candidate))
+	fixed, err := llm.GenerateAndVerifyFix(ctx, provider, ruleID, message, snippet, func(candidate string) error {
+		pf, parseErr := parser.ParsePythonFile("fix.py", []byte(text[:a]+candidate+text[b:]))
 		if parseErr != nil {
 			return parseErr
 		}
@@ -467,6 +533,15 @@ func (s *Server) executeAIFix(args []json.RawMessage) {
 		}
 		return nil
 	})
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if ctx.Err() != nil {
+		return
+	}
+	delete(s.fixCancels, uri)
+	if s.versions[uri] != version || s.documents[uri] != text {
+		return
+	}
 	if err != nil {
 		_ = s.conn.SendNotification("sentinel/aiError", map[string]string{
 			"message": fmt.Sprintf("Sentinel AI Fix failed: %v", err),
@@ -474,61 +549,39 @@ func (s *Server) executeAIFix(args []json.RawMessage) {
 		return
 	}
 
-	if err := s.conn.SendRequest("workspace/applyEdit", ApplyWorkspaceEditParams{
-		Label: "Sentinel: Fix with AI",
-		Edit: WorkspaceEdit{
-			Changes: map[string][]TextEdit{
-				uri: {
-					{
-						Range:   rng,
-						NewText: fixed,
-					},
-				},
-			},
-		},
-	}); err != nil {
+	edits := []TextEdit{{Range: rng, NewText: fixed}}
+	edit := WorkspaceEdit{Changes: map[string][]TextEdit{uri: edits}}
+	if s.versioned {
+		d := model.DocumentEdit{Edits: edits}
+		d.TextDocument.URI = uri
+		d.TextDocument.Version = version
+		edit = WorkspaceEdit{DocumentChanges: []model.DocumentEdit{d}}
+	}
+	if err := s.conn.SendRequest("workspace/applyEdit", ApplyWorkspaceEditParams{Label: "Sentinel: Fix with AI", Edit: edit}); err != nil {
 		log.Printf("workspace/applyEdit failed: %v", err)
 	}
 }
 
 func extractRangeText(text string, rng model.LSPRange) string {
-	lines := strings.Split(text, "\n")
-	startLine := int(rng.Start.Line)
-	endLine := int(rng.End.Line)
-	if startLine < 0 || startLine >= len(lines) {
+	a, b, ok := model.ByteRange(text, rng)
+	if !ok {
 		return ""
 	}
-	if endLine >= len(lines) {
-		endLine = len(lines) - 1
-	}
-	if startLine == endLine {
-		line := lines[startLine]
-		sCol := minInt(int(rng.Start.Character), len(line))
-		eCol := minInt(int(rng.End.Character), len(line))
-		if sCol <= eCol {
-			return line[sCol:eCol]
-		}
-		return line
-	}
-
-	var out []string
-	first := lines[startLine]
-	sCol := minInt(int(rng.Start.Character), len(first))
-	out = append(out, first[sCol:])
-	for i := startLine + 1; i < endLine; i++ {
-		out = append(out, lines[i])
-	}
-	last := lines[endLine]
-	eCol := minInt(int(rng.End.Character), len(last))
-	out = append(out, last[:eCol])
-	return strings.Join(out, "\n")
+	return text[a:b]
 }
 
-func minInt(a, b int) int {
-	if a < b {
-		return a
+func editorDiagnostics(text string, diags []model.Diagnostic) []LSPDiagnostic {
+	out := ToLSPDiagnostics(diags)
+	lines := strings.Split(text, "\n")
+	for i := range out {
+		for _, p := range []*model.LSPPosition{&out[i].Range.Start, &out[i].Range.End} {
+			if int(p.Line) < len(lines) {
+				line := lines[p.Line]
+				p.Character = model.UTF16Column(line[:min(int(p.Character), len(line))])
+			}
+		}
 	}
-	return b
+	return out
 }
 
 func (s *Server) scanWorkspace(rootURI string) {
@@ -560,15 +613,20 @@ func (s *Server) scanWorkspace(rootURI string) {
 
 	for path, fileDiags := range byFile {
 		uri := pathToURI(path)
+		data, _ := os.ReadFile(path)
 		s.mu.Lock()
+		if _, open := s.documents[uri]; open {
+			s.mu.Unlock()
+			continue
+		}
 		s.tier1Diags[uri] = fileDiags
-		s.mu.Unlock()
 		if err := s.conn.SendNotification("textDocument/publishDiagnostics", PublishDiagnosticsParams{
 			URI:         uri,
-			Diagnostics: ToLSPDiagnostics(fileDiags),
+			Diagnostics: editorDiagnostics(string(data), fileDiags),
 		}); err != nil {
 			log.Printf("publishDiagnostics failed for %q: %v", path, err)
 		}
+		s.mu.Unlock()
 	}
 }
 
@@ -590,28 +648,32 @@ func (s *Server) analyzeDocument(uri, text string) {
 		return
 	}
 
-	sum := sha256.Sum256([]byte(text))
 	s.mu.Lock()
+	defer s.mu.Unlock()
+	if current, open := s.documents[uri]; open && current != text {
+		return
+	}
 	s.tier1Diags[uri] = diags
-	s.mu.Unlock()
-
-	s.publishMergedDiagnostics(uri, sum)
+	s.publishLocked(uri, text)
 }
 
-func (s *Server) publishMergedDiagnostics(uri string, currentHash [32]byte) {
-	s.mu.Lock()
+func (s *Server) publishLocked(uri, text string) {
+	currentHash := sha256.Sum256([]byte(text))
+	var version *int
+	if v, ok := s.versions[uri]; ok {
+		version = &v
+	}
 	merged := make([]model.Diagnostic, 0, len(s.tier1Diags[uri]))
 	merged = append(merged, s.tier1Diags[uri]...)
 	if cached, ok := s.aiCache[uri]; ok && cached.hash == currentHash {
 		merged = append(merged, cached.diags...)
 	}
-	s.mu.Unlock()
-
 	log.Printf("[sentinel-lsp] analyzing uri=%q diags=%d", uri, len(merged))
 
 	if err := s.conn.SendNotification("textDocument/publishDiagnostics", PublishDiagnosticsParams{
 		URI:         uri,
-		Diagnostics: ToLSPDiagnostics(merged),
+		Version:     version,
+		Diagnostics: editorDiagnostics(text, merged),
 	}); err != nil {
 		log.Printf("publishDiagnostics(%q) failed: %v", uri, err)
 	}
@@ -652,6 +714,10 @@ func (s *Server) runAIDeepScan(uri, text string, force bool) {
 	sum := sha256.Sum256([]byte(text))
 
 	s.mu.Lock()
+	if s.deepScanMode == "off" || s.documents[uri] != text || (!force && s.deepScanMode != "onSave") {
+		s.mu.Unlock()
+		return
+	}
 	if !force {
 		if cached, ok := s.aiCache[uri]; ok && cached.hash == sum {
 			s.mu.Unlock()
@@ -664,21 +730,27 @@ func (s *Server) runAIDeepScan(uri, text string, force bool) {
 	ctx, cancel := context.WithCancel(context.Background())
 	s.aiCancels[uri] = cancel
 	cfg := s.llmConfig
-	s.mu.Unlock()
-
 	defer cancel()
+	provider := llm.NewProvider(cfg)
+	label := cfg.Model
+	if cli, ok := provider.(*llm.CLIAgentClient); ok {
+		label = cli.Type
+	}
 
 	_ = s.conn.SendNotification("sentinel/aiScanState", map[string]any{
 		"status": "scanning",
 		"uri":    uri,
-		"model":  cfg.Model,
+		"model":  label,
 	})
 
-	provider := llm.NewProvider(cfg)
+	s.mu.Unlock()
 	aiDiags, err := provider.AnalyzeCode(ctx, path, text)
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if ctx.Err() != nil {
 		return
 	}
+	delete(s.aiCancels, uri)
 	if err != nil {
 		log.Printf("[sentinel-ai] deep scan failed for %q: %v", path, err)
 		_ = s.conn.SendNotification("sentinel/aiScanState", map[string]any{
@@ -688,7 +760,7 @@ func (s *Server) runAIDeepScan(uri, text string, force bool) {
 		})
 		if force {
 			_ = s.conn.SendNotification("sentinel/aiError", map[string]string{
-				"message": fmt.Sprintf("Sentinel AI Deep Scan unavailable: %v", err),
+				"message": fmt.Sprintf("Watchtower AI scan failed. %v", err),
 			})
 		}
 		return
@@ -696,17 +768,13 @@ func (s *Server) runAIDeepScan(uri, text string, force bool) {
 
 	log.Printf("[sentinel-ai] deep scan uri=%q ai_diags=%d", uri, len(aiDiags))
 
-	s.mu.Lock()
 	s.aiCache[uri] = aiCacheEntry{hash: sum, diags: aiDiags}
-	s.mu.Unlock()
-
-	s.publishMergedDiagnostics(uri, sum)
-
+	s.publishLocked(uri, text)
 	_ = s.conn.SendNotification("sentinel/aiScanState", map[string]any{
 		"status": "done",
 		"uri":    uri,
 		"count":  len(aiDiags),
-		"model":  cfg.Model,
+		"model":  label,
 	})
 }
 

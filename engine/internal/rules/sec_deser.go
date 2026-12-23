@@ -40,6 +40,10 @@ func (r *SecDeserRule) Evaluate(pf *parser.ParsedFile) ([]model.Diagnostic, erro
 		mod := modNode.Utf8Text(pf.Source)
 		fn := fnNode.Utf8Text(pf.Source)
 
+		if fn != "load" && fn != "loads" {
+			return
+		}
+		mod = resolveModule(callNode, mod, pf.Source)
 		isUnsafeTarget := (mod == "pickle" && (fn == "load" || fn == "loads")) ||
 			(mod == "joblib" && fn == "load") ||
 			(mod == "torch" && fn == "load")
@@ -47,7 +51,7 @@ func (r *SecDeserRule) Evaluate(pf *parser.ParsedFile) ([]model.Diagnostic, erro
 			return
 		}
 
-		if hasWeightsOnlyTrue(argsNode, pf.Source) {
+		if mod == "torch" && hasWeightsOnlyTrue(argsNode, pf.Source) {
 			return
 		}
 
@@ -84,4 +88,35 @@ func hasWeightsOnlyTrue(args *sitter.Node, src []byte) bool {
 		}
 	}
 	return false
+}
+
+func resolveModule(call *sitter.Node, name string, src []byte) string {
+	for n := call; n != nil; n = n.Parent() {
+		parent := n.Parent()
+		if parent == nil || (parent.Kind() != "module" && parent.Kind() != "block") {
+			continue
+		}
+		for prev := n.PrevNamedSibling(); prev != nil; prev = prev.PrevNamedSibling() {
+			if prev.Kind() == "expression_statement" {
+				if expr := prev.NamedChild(0); expr != nil {
+					if left := expr.ChildByFieldName("left"); left != nil && left.Utf8Text(src) == name {
+						return ""
+					}
+				}
+			}
+			if prev.Kind() != "import_statement" {
+				continue
+			}
+			for i := uint(0); i < prev.NamedChildCount(); i++ {
+				item := prev.NamedChild(i)
+				if item.Kind() == "aliased_import" && item.ChildByFieldName("alias").Utf8Text(src) == name {
+					return item.ChildByFieldName("name").Utf8Text(src)
+				}
+				if item.Utf8Text(src) == name {
+					return name
+				}
+			}
+		}
+	}
+	return name
 }

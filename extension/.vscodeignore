@@ -7,3 +7,7 @@ tsconfig.json
 !out/**/*.js
 node_modules/.cache/**
 .gitignore
+
+bin/sentinel
+bin/sentinel.exe
+*.vsix

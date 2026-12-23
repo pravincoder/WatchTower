@@ -1,3 +1,4 @@
+import { launchLocalOllama, secretId } from './providers';
 import * as http from 'http';
 import * as https from 'https';
 import * as vscode from 'vscode';
@@ -19,9 +20,9 @@ const PRESETS: ProviderPreset[] = [
   },
   {
     label: '$(server) Ollama (Local)',
-    description: 'http://localhost:11434/v1 — auto-lists installed Ollama models',
+    description: 'http://127.0.0.1:11434/v1 — auto-lists installed Ollama models',
     provider: 'openai_compat',
-    baseUrl: 'http://localhost:11434/v1',
+    baseUrl: 'http://127.0.0.1:11434/v1',
     defaultModels: ['qwen2.5-coder:7b', 'qwen2.5-coder:14b', 'codellama:7b', 'deepseek-coder-v2'],
   },
   {
@@ -105,7 +106,7 @@ function fetchAvailableModels(baseUrl: string): Promise<string[]> {
   });
 }
 
-export async function configureAIProvider(): Promise<void> {
+export async function configureAIProvider(context: vscode.ExtensionContext): Promise<void> {
   const picked = await vscode.window.showQuickPick(PRESETS, {
     title: 'Watchtower: Configure AI Provider & Model',
     placeHolder: 'Select an AI provider for Deep Scan & Fix with AI',
@@ -119,21 +120,41 @@ export async function configureAIProvider(): Promise<void> {
     ? vscode.ConfigurationTarget.Workspace
     : vscode.ConfigurationTarget.Global;
 
-  await config.update('ai.provider', picked.provider, target);
+
 
   if (picked.provider === 'openai_compat') {
     const baseUrl = await vscode.window.showInputBox({
       title: 'Sentinel: API Base URL',
-      value: picked.baseUrl ?? config.get<string>('ai.baseUrl') ?? 'http://localhost:11434/v1',
+      value: picked.baseUrl ?? config.get<string>('ai.baseUrl') ?? 'http://127.0.0.1:11434/v1',
       prompt: 'Enter OpenAI-compatible base URL',
     });
     if (baseUrl === undefined) {
       return;
     }
-    await config.update('ai.baseUrl', baseUrl.trim(), target);
+    let url: URL;
+    try {
+      url = new URL(baseUrl.trim());
+      if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash ||
+          (picked.needsApiKey && url.protocol !== 'https:')) throw new Error();
+    } catch {
+      void vscode.window.showErrorMessage('Enter a valid base URL without credentials or query parameters. Hosted keys require HTTPS.');
+      return;
+    }
+    const endpoint = baseUrl.trim().replace(/\/+$/, '');
 
-    const liveModels = await fetchAvailableModels(baseUrl.trim());
-    const candidates = Array.from(new Set([...liveModels, ...(picked.defaultModels ?? [])]));
+    let liveModels = picked.needsApiKey ? [] : await fetchAvailableModels(endpoint);
+    if (!liveModels.length && /^http:\/\/(localhost|127\.0\.1):11434\/v1$/.test(endpoint) && process.platform === 'darwin') {
+      try {
+        await launchLocalOllama(endpoint);
+        for (let i = 0; i < 12 && !liveModels.length; i++) {
+          await new Promise(resolve => setTimeout(resolve,400));
+          liveModels = await fetchAvailableModels(endpoint.replace('localhost','127.0.0.1'));
+        }
+      } catch {
+        void vscode.window.showWarningMessage('Could not launch Ollama. Install the Ollama app or start ollama serve.');
+      }
+    }
+    const candidates = Array.from(new Set([...liveModels, ...(liveModels.length ? [] : picked.defaultModels ?? [])]));
 
     let chosenModel: string | undefined;
     if (candidates.length > 0) {
@@ -176,22 +197,20 @@ export async function configureAIProvider(): Promise<void> {
     if (chosenModel === undefined || !chosenModel.trim()) {
       return;
     }
-    await config.update('ai.model', chosenModel.trim(), target);
-
     if (picked.needsApiKey) {
+      const id = secretId(endpoint);
       const apiKey = await vscode.window.showInputBox({
-        title: 'Sentinel: API Key',
+        title: 'Watchtower · API key for ' + url.host,
         password: true,
-        value: config.get<string>('ai.apiKey') ?? '',
-        prompt: 'Enter your API key (leave empty to use SENTINEL_AI_API_KEY env var)',
+        prompt: 'Stored in VS Code SecretStorage. Leave blank to keep the saved key or use SENTINEL_AI_API_KEY.',
       });
-      if (apiKey !== undefined) {
-        await config.update('ai.apiKey', apiKey.trim(), target);
-      }
-    } else {
-      await config.update('ai.apiKey', '', target);
+      if (apiKey === undefined) return;
+      if (apiKey.trim()) await context.secrets.store(id, apiKey.trim());
     }
+    await config.update('ai.baseUrl', endpoint, target);
+    await config.update('ai.model', chosenModel.trim(), target);
   }
+  await config.update('ai.provider', picked.provider, target);
 
   void vscode.window.showInformationMessage(
     `Watchtower AI configured (${picked.provider}${picked.provider === 'openai_compat' ? ` / ${config.get<string>('ai.model')}` : ''}).`

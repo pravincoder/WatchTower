@@ -1,5 +1,8 @@
+import { registerReview } from './review';
+import { aiSettings, engineEnvironment } from './providers';
 import * as fs from 'fs';
 import * as path from 'path';
+import { enginePath } from './enginePath';
 import * as vscode from 'vscode';
 import {
   LanguageClient,
@@ -116,25 +119,37 @@ function resolveBinaryPath(context: vscode.ExtensionContext): string | undefined
     .get<string>('binaryPath')
     ?.trim();
 
-  if (customPath && fs.existsSync(customPath)) {
-    return customPath;
-  }
-
+  const target = `${process.platform}-${process.arch}`;
+  const packaged = enginePath(context.extensionPath);
   const binaryName = process.platform === 'win32' ? 'sentinel.exe' : 'sentinel';
-  const packagedPath = path.join(context.extensionPath, 'bin', binaryName);
-  if (fs.existsSync(packagedPath)) {
-    return packagedPath;
+  const development = context.extensionMode === vscode.ExtensionMode.Development
+    ? path.join(context.extensionPath, '..', 'engine', binaryName) : undefined;
+  for (const executable of [customPath, packaged, development]) {
+    if (!executable) continue;
+    try {
+      if (!fs.statSync(executable).isFile()) continue;
+      fs.accessSync(executable, fs.constants.X_OK);
+      output.appendLine(`Using ${target} engine at ${executable}`);
+      return executable;
+    } catch {
+      output.appendLine(`Missing or inaccessible engine at ${executable}`);
+    }
   }
-
-  const bundledPath = path.join(context.extensionPath, '..', 'engine', binaryName);
-  if (fs.existsSync(bundledPath)) {
-    return bundledPath;
-  }
-
-  void vscode.window.showErrorMessage(
-    `Sentinel binary not found at "${packagedPath}" or "${bundledPath}". Run "go build -o ${binaryName} ./cmd/sentinel" inside engine/ or configure "sentinel.binaryPath".`
-  );
+  const reason = packaged ? 'The executable is missing or cannot run. Install the universal Watchtower package.'
+    : 'This platform has no bundled engine. Set sentinel.binaryPath to a compatible executable.';
+  void vscode.window.showErrorMessage(`Watchtower cannot start on ${target}. ${reason}`);
+  updateFlagsUI();
   return undefined;
+}
+
+let settingsVersion = 0;
+async function syncAI(context: vscode.ExtensionContext) {
+  const version = ++settingsVersion;
+  const active = client;
+  if (!active?.isRunning()) return;
+  const ai = await aiSettings(context);
+  if (version !== settingsVersion || active !== client || !active.isRunning()) return;
+  await active.sendNotification('workspace/didChangeConfiguration', { settings: { sentinel: { ai } } });
 }
 
 async function startLanguageClient(context: vscode.ExtensionContext): Promise<void> {
@@ -151,6 +166,7 @@ async function startLanguageClient(context: vscode.ExtensionContext): Promise<vo
   const serverOptions: ServerOptions = {
     command: binaryPath,
     args: ['serve'],
+    options: { env: engineEnvironment() },
     transport: TransportKind.stdio,
   };
 
@@ -160,7 +176,6 @@ async function startLanguageClient(context: vscode.ExtensionContext): Promise<vo
       { scheme: 'file', pattern: '**/.env*' },
     ],
     synchronize: {
-      configurationSection: 'sentinel',
       fileEvents: watchers,
     },
     outputChannel: output,
@@ -174,12 +189,19 @@ async function startLanguageClient(context: vscode.ExtensionContext): Promise<vo
     clientOptions
   );
 
-  client.onDidChangeState(() => updateFlagsUI());
+  client.onDidChangeState(() => {
+    updateFlagsUI();
+    if (client?.isRunning()) void syncAI(context);
+  });
   try {
     await client.start();
+    await syncAI(context);
     output.appendLine('Engine ready.');
   } catch (error) {
     output.appendLine(`Engine startup failed: ${String(error)}`);
+    void vscode.window.showErrorMessage(
+      `Watchtower could not run the ${process.platform}-${process.arch} engine. Check sentinel.binaryPath and see Output → Watchtower Engine for details.`
+    );
     client = undefined;
     updateFlagsUI();
     throw error;
@@ -193,13 +215,16 @@ async function startLanguageClient(context: vscode.ExtensionContext): Promise<vo
       'Open Settings'
     );
     if (choice === 'Configure AI Provider') {
-      await configureAIProvider();
+      await configureAIProvider(context);
+      await syncAI(context);
     } else if (choice === 'Open Settings') {
       await vscode.commands.executeCommand('workbench.action.openSettings', 'sentinel.ai');
     }
   });
 
   client.onNotification('sentinel/aiScanState', (params: AIScanState) => {
+    if (params.status === 'done') output.appendLine(`AI scan complete · ${params.model} · ${params.count} findings`);
+    if (params.status === 'error') output.appendLine(params.message ?? 'AI scan failed.');
     isScanningAI = !!flagsViewProvider?.setAIScanState(params);
     updateFlagsUI();
   });
@@ -222,6 +247,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   });
   context.subscriptions.push(redGutterDecoration, yellowGutterDecoration);
 
+  registerReview(context, () => resolveBinaryPath(context));
   flagsViewProvider = new SentinelFlagsViewProvider(context.extensionUri, () => !!client?.isRunning());
   context.subscriptions.push(
     vscode.window.registerWebviewViewProvider(SentinelFlagsViewProvider.viewType, flagsViewProvider)
@@ -343,12 +369,21 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       }
     }),
     vscode.commands.registerCommand('sentinel.runAIDeepScan', async () => {
+      if (vscode.workspace.getConfiguration('sentinel').get<string>('ai.deepScan') === 'off') {
+        void vscode.window.showInformationMessage('Deep Scan is off. Choose Manual or On Save in Sentinel settings to enable it.');
+        return;
+      }
       if (!isAnalysisEnabled()) {
         void vscode.window.showWarningMessage('Sentinel analysis is paused. Turn it ON first.');
         return;
       }
       const editor = vscode.window.activeTextEditor;
-      if (!editor || !client) {
+      if (!editor || editor.document.uri.scheme !== 'file' || !editor.document.fileName.endsWith('.py') || !editor.document.getText().trim()) {
+        void vscode.window.showWarningMessage('Open a non-empty Python file to run AI Deep Scan.');
+        return;
+      }
+      if (!client?.isRunning()) {
+        void vscode.window.showWarningMessage('The Watchtower engine is offline. Restart the analysis engine and retry.');
         return;
       }
       await client.sendRequest('workspace/executeCommand', {
@@ -357,7 +392,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       });
     }),
     vscode.commands.registerCommand('sentinel.configureAI', async () => {
-      await configureAIProvider();
+      await configureAIProvider(context);
+      await syncAI(context);
       flagsViewProvider?.refresh();
     }),
     vscode.commands.registerCommand('sentinel.toggleAnalysis', () => changeEngine(async () => {
@@ -402,7 +438,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     vscode.workspace.onDidChangeTextDocument(event => {
       if (event.document === vscode.window.activeTextEditor?.document && event.contentChanges.length) flagsViewProvider?.refresh(350);
     }),
-    vscode.workspace.onDidChangeConfiguration(() => {
+    vscode.workspace.onDidChangeConfiguration(event => {
+      if (event.affectsConfiguration('sentinel.ai')) {
+        flagsViewProvider?.setAIScanState({status:'idle'});
+        isScanningAI = false;
+        void syncAI(context);
+      }
       flagsViewProvider?.refresh();
     })
   );

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -22,7 +23,7 @@ type OpenAICompatClient struct {
 	HTTPClient *http.Client
 }
 
-// NewOpenAICompatClient creates an OpenAICompatClient with a 20s timeout.
+// NewOpenAICompatClient creates an OpenAICompatClient with per-request deadlines.
 func NewOpenAICompatClient(cfg Config) *OpenAICompatClient {
 	baseURL := cfg.BaseURL
 	if baseURL == "" {
@@ -37,7 +38,7 @@ func NewOpenAICompatClient(cfg Config) *OpenAICompatClient {
 		Model:   model,
 		APIKey:  cfg.APIKey,
 		HTTPClient: &http.Client{
-			Timeout: 60 * time.Second,
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},
 	}
 }
@@ -48,9 +49,10 @@ type chatMessage struct {
 }
 
 type chatCompletionRequest struct {
-	Model       string        `json:"model"`
-	Messages    []chatMessage `json:"messages"`
-	Temperature float64       `json:"temperature"`
+	ResponseFormat json.RawMessage `json:"response_format,omitempty"`
+	Temperature    *float64        `json:"temperature,omitempty"`
+	Model          string          `json:"model"`
+	Messages       []chatMessage   `json:"messages"`
 }
 
 type chatCompletionResponse struct {
@@ -66,9 +68,9 @@ type chatCompletionResponse struct {
 func (c *OpenAICompatClient) SuggestFix(ctx context.Context, ruleID, message, snippet string) (string, error) {
 	raw, err := c.chatComplete(
 		ctx,
-		30*time.Second,
+		90*time.Second,
 		"You are a senior Python security engineer. Return ONLY the fixed code snippet with no markdown fences and no explanation.",
-		buildFixPrompt(ruleID, message, snippet),
+		buildFixPrompt(ruleID, message, snippet), false,
 	)
 	if err != nil {
 		return "", err
@@ -80,9 +82,9 @@ func (c *OpenAICompatClient) SuggestFix(ctx context.Context, ruleID, message, sn
 func (c *OpenAICompatClient) AnalyzeCode(ctx context.Context, filePath, code string) ([]model.Diagnostic, error) {
 	raw, err := c.chatComplete(
 		ctx,
-		60*time.Second,
+		120*time.Second,
 		"You are a senior Python security auditor. Return ONLY valid JSON arrays matching the requested schema.",
-		buildAnalysisPrompt(filePath, code),
+		buildAnalysisPrompt(filePath, code), false,
 	)
 	if err != nil {
 		return nil, err
@@ -90,7 +92,25 @@ func (c *OpenAICompatClient) AnalyzeCode(ctx context.Context, filePath, code str
 	return parseAnalysisFindings(raw, filePath, code)
 }
 
-func (c *OpenAICompatClient) chatComplete(ctx context.Context, timeout time.Duration, systemPrompt, userPrompt string) (string, error) {
+func (c *OpenAICompatClient) chatComplete(ctx context.Context, timeout time.Duration, systemPrompt, userPrompt string, review bool) (string, error) {
+	u, err := url.Parse(strings.TrimRight(c.BaseURL, "/"))
+	if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Scheme != "http" && u.Scheme != "https") {
+		return "", fmt.Errorf("invalid provider URL. Enter an HTTP or HTTPS base URL without credentials or query parameters")
+	}
+	switch u.Hostname() {
+	case "api.openai.com", "api.groq.com", "openrouter.ai":
+		if strings.TrimSpace(c.APIKey) == "" {
+			return "", fmt.Errorf("%s needs an API key. Use Configure AI or set SENTINEL_AI_API_KEY before starting VS Code", u.Host)
+		}
+	}
+	if localOllama(u) {
+		if u.Hostname() == "localhost" {
+			u.Host = "127.0.0.1:11434"
+		}
+		if err := ensureOllama(ctx, u.Host); err != nil {
+			return "", err
+		}
+	}
 	reqCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
@@ -100,15 +120,18 @@ func (c *OpenAICompatClient) chatComplete(ctx context.Context, timeout time.Dura
 			{Role: "system", Content: systemPrompt},
 			{Role: "user", Content: userPrompt},
 		},
-		Temperature: 0.1,
 	}
 
+	if review && localOllama(u) {
+		payload.Temperature = new(float64)
+		payload.ResponseFormat = json.RawMessage(`{"type":"json_schema","json_schema":{"name":"review","schema":{"type":"array","maxItems":5,"items":{"type":"object","properties":{"line":{"type":"integer"},"message":{"type":"string"}},"required":["line","message"],"additionalProperties":false}}}}`)
+	}
 	body, err := json.Marshal(payload)
 	if err != nil {
 		return "", fmt.Errorf("marshal chat request: %w", err)
 	}
 
-	endpoint := strings.TrimRight(c.BaseURL, "/") + "/chat/completions"
+	endpoint := u.String() + "/chat/completions"
 	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {
 		return "", fmt.Errorf("create request: %w", err)
@@ -125,7 +148,7 @@ func (c *OpenAICompatClient) chatComplete(ctx context.Context, timeout time.Dura
 
 	resp, err := httpClient.Do(req)
 	if err != nil {
-		return "", fmt.Errorf("request to %s failed: %w", endpoint, err)
+		return "", connectionError(err, u.Host)
 	}
 	defer resp.Body.Close()
 
@@ -135,18 +158,18 @@ func (c *OpenAICompatClient) chatComplete(ctx context.Context, timeout time.Dura
 	}
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return "", fmt.Errorf("API returned status %d: %s", resp.StatusCode, strings.TrimSpace(string(respBytes)))
+		return "", statusError(resp.StatusCode, u, c.Model, respBytes)
 	}
 
 	var parsed chatCompletionResponse
 	if err := json.Unmarshal(respBytes, &parsed); err != nil {
-		return "", fmt.Errorf("decode response: %w", err)
+		return "", fmt.Errorf("%s did not return chat JSON. Check the API base URL, including /v1", u.Host)
 	}
 	if parsed.Error != nil {
-		return "", fmt.Errorf("API error: %s", parsed.Error.Message)
+		return "", fmt.Errorf("%s reported an API error. Check the selected model and account access", u.Host)
 	}
-	if len(parsed.Choices) == 0 {
-		return "", fmt.Errorf("API returned no choices")
+	if len(parsed.Choices) == 0 || strings.TrimSpace(parsed.Choices[0].Message.Content) == "" {
+		return "", fmt.Errorf("empty response. Choose a chat model that supports text output")
 	}
 
 	return parsed.Choices[0].Message.Content, nil

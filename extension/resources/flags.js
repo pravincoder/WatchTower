@@ -8,6 +8,7 @@ $('app').innerHTML = `
 <header><svg width="22" height="24" viewBox="0 0 24 24" aria-hidden="true">
 <path d="M5 6L12 2L19 6V10H5ZM9 10L6 22M15 10L18 22M8 14L17 19M16 14L7 19M12 6V8"/></svg>
 <strong>Watchtower</strong><button id="toggle"></button></header>
+<nav aria-label="Git tools"><button id="review">Review changes</button><button id="impact">Change impact</button></nav>
 <section id="summary">
 <button id="all" aria-label="All open findings">
 <svg viewBox="0 0 80 80" aria-hidden="true">
@@ -46,7 +47,7 @@ $('scope').onclick = () => { state.local = !state.local; limit = 40; render(); }
 $('query').value = state.query;
 $('query').oninput = () => { state.query = $('query').value; limit = 40; render(); };
 $('more').onclick = () => { limit += 40; render(); };
-for (const id of ['setup','scan','toggle']) $(id).onclick = () => send(id);
+for (const id of ['setup','scan','toggle','impact','review']) $(id).onclick = () => send(id);
 
 function render() {
   if (!data.rows) return;
@@ -111,17 +112,17 @@ function render() {
     main.textContent = !enabled ? 'Analysis paused. Resume to check files.' : !running ? 'Analysis engine unavailable. ' :
       state.local && !file ? 'Open a file to see its findings.' :
       query || state.tier !== 'all' ? 'No matches for these filters. ' : 'No open findings reported. Checks cover Python and .env files.';
-    if (enabled && !running) main.append(button('Restart engine',()=>send('restart')));
-    else if (query || state.tier !== 'all') main.append(button('Clear filters',()=>{
+    if (running && (query || state.tier !== 'all')) main.append(button('Clear filters',()=>{
       state.query = $('query').value = ''; filter('all');
     }));
   }
+  if (enabled && !running) main.prepend(button('Restart engine',()=>send('restart')));
   $('setup').textContent = provider === 'auto' ? 'Auto · Configure' : provider+' · Configure';
   $('privacy').textContent = 'Static checks run locally. AI may send file contents to your provider. Mode: '+({onSave:'on save',manual:'manual',off:'off'})[mode]+'.';
   const busy = scan?.status === 'scanning';
-  $('scan').disabled = !enabled || !running || !python || busy;
-  $('scan').textContent = !python ? 'Open a .py file to scan' : busy ? 'Scanning '+file+'…' : 'Scan '+file;
-  $('notice').textContent = scan?.status === 'error' ? 'Scan failed. Check your provider settings.' :
+  $('scan').disabled = !enabled || !running || !python || busy || mode === 'off';
+  $('scan').textContent = mode === 'off' ? 'Deep Scan is off' : !python ? 'Open a .py file to scan' : busy ? 'Scanning '+file+'…' : 'Scan '+file;
+  $('notice').textContent = scan?.status === 'error' ? (scan.message || 'Scan failed. Check your provider settings.') :
     scan?.status === 'done' ? 'Last scan · '+scan.count+' findings'+(scan.model?' · '+scan.model:'') : '';
 }
 window.addEventListener('message', e => { data = e.data; render(); });

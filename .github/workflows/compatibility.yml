@@ -1,0 +1,99 @@
+name: Universal extension
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: engine/go.mod
+          cache-dependency-path: engine/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python3 -m pip install ziglang==0.14.1
+      - run: python3 -m unittest discover -s qa -v
+      - run: cd engine && go vet ./... && go test -race -count=1 ./...
+      - run: for file in extension/resources/*.js; do node --check "$file" || exit 1; done
+      - run: npm ci --prefix extension --ignore-scripts
+      - run: ZIG="$(python3 -c 'import ziglang,os;print(os.path.join(os.path.dirname(ziglang.__file__), "zig"))')" bash scripts/build-engines.sh
+      - run: bash scripts/package-universal.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: universal
+          path: extension/code-watch-tower-*.vsix
+          if-no-files-found: error
+  smoke:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm, ubuntu-latest, ubuntu-24.04-arm, macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: universal
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - shell: bash
+        run: python scripts/check-package.py *.vsix "$(node -p "process.platform+'-'+process.arch")"
+      - name: Exercise the packaged engine on this host
+        shell: bash
+        run: python qa/run.py --vsix *.vsix --only static editor inflight setup
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-results-${{ matrix.os }}
+          path: .qa-results/
+          include-hidden-files: true
+
+  regression:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: universal
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --prefix qa --ignore-scripts
+      - run: qa/node_modules/.bin/playwright install --with-deps chromium
+      - name: Set up a disposable desktop editor
+        run: |
+          mkdir -p "$RUNNER_TEMP/editor"
+          curl --fail --location --retry 3 https://update.code.visualstudio.com/latest/linux-x64/stable -o "$RUNNER_TEMP/editor.tar.gz"
+          tar -xzf "$RUNNER_TEMP/editor.tar.gz" -C "$RUNNER_TEMP/editor" --strip-components=1
+          echo "$RUNNER_TEMP/editor/bin" >> "$GITHUB_PATH"
+      - name: Run the complete offline-provider suite
+        run: xvfb-run -a python3 qa/run.py --vsix *.vsix --compare qa/baselines/0.3.0.json
+      - name: Display the release decision
+        if: always()
+        run: |
+          for report in .qa-results/*/report.md; do
+            if test -f "$report"; then cat "$report" >> "$GITHUB_STEP_SUMMARY"; fi
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: regression-evidence
+          path: .qa-results/
+          include-hidden-files: true
+          if-no-files-found: error

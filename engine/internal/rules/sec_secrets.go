@@ -52,7 +52,7 @@ func (r *SecSecretsRule) Evaluate(pf *parser.ParsedFile) ([]model.Diagnostic, er
 		}
 
 		val := stripPythonStringQuotes(node.Utf8Text(pf.Source))
-		if val == "" {
+		if val == "" || isSlovakLocale(val) {
 			return
 		}
 
@@ -105,4 +105,9 @@ func shannonEntropy(s string) float64 {
 		entropy -= p * math.Log2(p)
 	}
 	return entropy
+}
+
+// Slovak language tags share the sk- prefix with API keys.
+func isSlovakLocale(value string) bool {
+	return len(value) == 5 && strings.HasPrefix(value, "sk-") && value[3] >= 'A' && value[3] <= 'Z' && value[4] >= 'A' && value[4] <= 'Z'
 }

@@ -2,7 +2,7 @@
   "name": "code-watch-tower",
   "displayName": "Code Watchtower",
   "description": "Local-first AST security, AI hygiene, and ML leakage linter powered by Tree-sitter and Go.",
-  "version": "0.2.1",
+  "version": "0.3.1",
   "publisher": "pravincoder",
   "license": "MIT",
   "icon": "resources/watchtower-logo.png",
@@ -33,6 +33,14 @@
   "main": "./out/extension.js",
   "contributes": {
     "commands": [
+      {
+        "command": "sentinel.reviewChanges",
+        "title": "Watchtower: Review Git Changes"
+      },
+      {
+        "command": "sentinel.changeImpact",
+        "title": "Watchtower: Analyze Change Impact"
+      },
       {
         "command": "sentinel.restartServer",
         "title": "Watchtower: Restart Analysis Engine",
@@ -154,7 +162,7 @@
         "sentinel.ai.apiKey": {
           "type": "string",
           "default": "",
-          "description": "Optional API key for hosted OpenAI-compatible providers (leave empty for local Ollama/LM Studio)."
+          "description": "Legacy plaintext key. Use Watchtower: Configure AI Provider & Model to store keys in SecretStorage instead."
         },
         "sentinel.ai.deepScan": {
           "type": "string",
