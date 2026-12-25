@@ -55,13 +55,17 @@ func (r *SecDeserRule) Evaluate(pf *parser.ParsedFile) ([]model.Diagnostic, erro
 			return
 		}
 
+		message := fmt.Sprintf("%s.%s() can run code hidden in the data\nSomeone who controls that data could run commands on your computer.\nOnly load data from a source you trust. For simple data, use JSON instead.", mod, fn)
+		if mod == "torch" {
+			message = "torch.load() may run code from the model file\nSome PyTorch settings let a model file run commands on your computer.\nUse a trusted file and set weights_only=True when loading model weights."
+		}
 		diags = append(diags, model.Diagnostic{
 			RuleID:      r.ID(),
 			Category:    model.CategorySecurity,
 			Severity:    model.SeverityCritical,
 			FilePath:    pf.Path,
 			Range:       nodeRange(callNode),
-			Message:     fmt.Sprintf("Unsafe deserialization via %s.%s() without weights_only=True can lead to arbitrary code execution", mod, fn),
+			Message:     message,
 			CodeSnippet: nodeSnippet(callNode, pf.Source),
 		})
 	})

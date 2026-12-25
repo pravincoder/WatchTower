@@ -1,3 +1,4 @@
+import { environment } from './environment';
 import * as vscode from 'vscode';
 import * as fs from 'fs';
 import * as os from 'os';
@@ -23,7 +24,7 @@ export function engineEnvironment(): NodeJS.ProcessEnv {
     if (process.platform === 'darwin') dirs.push('/Applications/Codex.app/Contents/Resources',
       '/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS');
   }
-  const env = {...process.env, PATH:[...new Set(dirs)].join(path.delimiter)};
+  const env = {...process.env, WATCHTOWER_ENVIRONMENT: environment(), PATH:[...new Set(dirs)].join(path.delimiter)};
   // Only pass the selected endpoint's credential through the configuration message.
   (env as NodeJS.ProcessEnv).SENTINEL_AI_API_KEY = '';
   return env;

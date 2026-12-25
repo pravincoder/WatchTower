@@ -8,6 +8,10 @@ $('app').innerHTML = `
 <header><svg width="22" height="24" viewBox="0 0 24 24" aria-hidden="true">
 <path d="M5 6L12 2L19 6V10H5ZM9 10L6 22M15 10L18 22M8 14L17 19M16 14L7 19M12 6V8"/></svg>
 <strong>Watchtower</strong><button id="toggle"></button></header>
+<section id="environment" aria-label="Environment">
+<div class="line"><strong>Environment</strong><button id="preview"></button></div>
+<div id="modes"><button id="development">Development</button><button id="production">Production</button></div>
+<p id="guidance" role="status"></p></section>
 <nav aria-label="Git tools"><button id="review">Review changes</button><button id="impact">Change impact</button></nav>
 <section id="summary">
 <button id="all" aria-label="All open findings">
@@ -47,12 +51,20 @@ $('scope').onclick = () => { state.local = !state.local; limit = 40; render(); }
 $('query').value = state.query;
 $('query').oninput = () => { state.query = $('query').value; limit = 40; render(); };
 $('more').onclick = () => { limit += 40; render(); };
-for (const id of ['setup','scan','toggle','impact','review']) $(id).onclick = () => send(id);
+for (const id of ['setup','scan','toggle','impact','review','development','production','preview']) $(id).onclick = () => send(id);
 
 function render() {
   if (!data.rows) return;
   host.setState(state);
   const {rows,enabled,running,python,file,provider,mode,scan} = data;
+  const prod = data.environment === 'production';
+  $('development').setAttribute('aria-pressed', !prod);
+  $('production').setAttribute('aria-pressed', prod);
+  $('preview').hidden = prod && !data.preview;
+  $('preview').textContent = data.preview ? 'End preview' : 'Preview production';
+  $('guidance').textContent = !enabled ? 'Checks are paused.' : data.preview ? 'Temporary production checks. Your saved mode stays the same.' :
+    prod ? 'Security, reliability and deployment checks.' :
+    data.deploymentHint ? 'Deployment file found. Preview production checks before release.' : 'Security and reliability checks. Deployment checks are off.';
   const scoped = rows.filter(row => !state.local || row.isActive);
   const counts = {red:0,yellow:0,gray:0};
   for (const row of scoped) counts[row.tier]++;
@@ -73,7 +85,7 @@ function render() {
   const query = state.query.trim().toLowerCase();
   const matches = rows.map((row,index) => ({row,index})).filter(({row}) =>
     (!state.local || row.isActive) && (state.tier === 'all' ? row.tier !== 'gray' : row.tier === state.tier)
-    && [row.fileName,row.code,row.message].some(v => v.toLowerCase().includes(query)));
+    && [row.fileName,row.code,row.message,row.explanation || '',row.fix || ''].some(v => v.toLowerCase().includes(query)));
   $('caption').textContent = state.tier === 'gray' ? 'Ignore directives · current file only' :
     Math.min(limit,matches.length)+' of '+matches.length+' shown'+(state.local ? ' · '+(file || 'No file selected') : ' · Reported diagnostics');
   const focus = document.activeElement?.closest('article')?.dataset.key;
@@ -90,7 +102,7 @@ function render() {
     if (key === focus) restore = head;
     const tag = document.createElement('b');
     tag.className = row.tier;
-    tag.textContent = ({red:'Error',yellow:'Warning',gray:'Ignored'})[row.tier]+' · '+row.code+(row.isAI?' · AI':'');
+    tag.textContent = ({red:'Error',yellow:'Warning',gray:'Ignored'})[row.tier]+' · '+row.code+(row.isAI?' · AI':'')+(/^DEP-|^JS-001$/.test(row.code)?' · Production check':'');
     const message = document.createElement('div');
     message.textContent = row.message;
     const path = document.createElement('small');
@@ -98,10 +110,18 @@ function render() {
     head.append(tag,message,path);
     card.append(head);
     if (open) {
-      const detail = document.createElement('p');
-      detail.textContent = row.explanation;
-      card.append(detail,button('Go to line',()=>send('jump',index)));
-      if (row.tier !== 'gray') card.append(button('Quick fix',()=>send('fix',index)),button('Ignore',()=>send('ignore',index)));
+      for (const [label,text] of [['Why it matters',row.explanation],['How to fix it',row.fix]]) {
+        if (!text) continue;
+        const detail = document.createElement('p');
+        const heading = document.createElement('strong');
+        heading.textContent = label;
+        detail.append(heading,document.createElement('br'),text);
+        card.append(detail);
+      }
+      card.append(button('Go to line',()=>send('jump',index)));
+      if (row.tier !== 'gray' && row.fileName.endsWith('.py')) {
+        card.append(button('Quick fix',()=>send('fix',index)),button('Ignore',()=>send('ignore',index)));
+      }
     }
     fragment.append(card);
   }
@@ -111,7 +131,7 @@ function render() {
   if (!matches.length) {
     main.textContent = !enabled ? 'Analysis paused. Resume to check files.' : !running ? 'Analysis engine unavailable. ' :
       state.local && !file ? 'Open a file to see its findings.' :
-      query || state.tier !== 'all' ? 'No matches for these filters. ' : 'No open findings reported. Checks cover Python and .env files.';
+      query || state.tier !== 'all' ? 'No matches for these filters. ' : 'No open findings reported. Checks cover Python, JavaScript, TypeScript, JSX, TSX and .env files.';
     if (running && (query || state.tier !== 'all')) main.append(button('Clear filters',()=>{
       state.query = $('query').value = ''; filter('all');
     }));

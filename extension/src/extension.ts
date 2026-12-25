@@ -1,3 +1,4 @@
+import { chooseEnvironment, detectDeployment, environment, preview, resetPreview } from './environment';
 import { registerReview } from './review';
 import { aiSettings, engineEnvironment } from './providers';
 import * as fs from 'fs';
@@ -11,7 +12,7 @@ import {
   TransportKind,
 } from 'vscode-languageclient/node';
 import { configureAIProvider } from './aiSetup';
-import { AIScanState, getRuleExplanation, SentinelFlagsViewProvider } from './flagsView';
+import { AIScanState, describeFinding, SentinelFlagsViewProvider } from './flagsView';
 
 let output: vscode.OutputChannel;
 let watchers: vscode.FileSystemWatcher[];
@@ -79,6 +80,7 @@ function updateFlagsUI(): void {
       statusBarItem.text = '$(eye)';
       statusBarItem.tooltip = `Watchtower: ${redCount} errors · ${yellowCount} warnings — click for Floating Control`;
     }
+    statusBarItem.text += preview ? ' PROD*' : environment() === 'production' ? ' PROD' : ' DEV';
   }
 
   flagsViewProvider?.refresh();
@@ -173,6 +175,7 @@ async function startLanguageClient(context: vscode.ExtensionContext): Promise<vo
   const clientOptions: LanguageClientOptions = {
     documentSelector: [
       { scheme: 'file', language: 'python' },
+      { scheme: 'file', pattern: '**/*.{js,jsx,ts,tsx,cjs,mjs,cts,mts}' },
       { scheme: 'file', pattern: '**/.env*' },
     ],
     synchronize: {
@@ -235,7 +238,7 @@ async function startLanguageClient(context: vscode.ExtensionContext): Promise<vo
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
   output = vscode.window.createOutputChannel('Watchtower Engine');
   output.appendLine(`Watchtower v${context.extension.packageJSON.version} · ${process.platform} ${process.arch}`);
-  watchers = ['**/*.py', '**/.env*'].map(pattern => vscode.workspace.createFileSystemWatcher(pattern));
+  watchers = ['**/*.py', '**/.env*', '**/.gitignore', '**/.git/index', '**/.git/info/exclude', '**/*.{js,jsx,ts,tsx,cjs,mjs,cts,mts}'].map(pattern => vscode.workspace.createFileSystemWatcher(pattern));
   context.subscriptions.push(output, ...watchers);
   redGutterDecoration = vscode.window.createTextEditorDecorationType({
     gutterIconPath: createGutterDotIcon('#e51400'),
@@ -247,6 +250,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   });
   context.subscriptions.push(redGutterDecoration, yellowGutterDecoration);
 
+  context.subscriptions.push(vscode.commands.registerCommand('sentinel.environment', async value => {
+    await chooseEnvironment(value);
+    updateFlagsUI();
+  }));
+  void detectDeployment().then(() => flagsViewProvider?.refresh()).catch(() => undefined);
   registerReview(context, () => resolveBinaryPath(context));
   flagsViewProvider = new SentinelFlagsViewProvider(context.extensionUri, () => !!client?.isRunning());
   context.subscriptions.push(
@@ -263,6 +271,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   const hoverProvider = vscode.languages.registerHoverProvider(
     [
       { scheme: 'file', language: 'python' },
+      { scheme: 'file', pattern: '**/*.{js,jsx,ts,tsx,cjs,mjs,cts,mts}' },
       { scheme: 'file', pattern: '**/.env*' },
     ],
     {
@@ -279,19 +288,29 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         }
 
         const md = new vscode.MarkdownString('', true);
-        md.isTrusted = true;
+        md.isTrusted = { enabledCommands: ['editor.action.quickFix'] };
 
         for (const d of diags) {
           const code = typeof d.code === 'string' ? d.code : String(d.code ?? 'SENTINEL');
           const tierLabel =
             d.severity === vscode.DiagnosticSeverity.Error ? 'Error' : 'Warning';
-          const explanation = getRuleExplanation(code, d.message);
-          md.appendMarkdown(`**${tierLabel} — \`${code}\`**\n\n`);
-          md.appendMarkdown(`${d.message}\n\n`);
-          md.appendMarkdown(`*Why it matters:* ${explanation}\n\n`);
-          md.appendMarkdown(`[Quick Fix / AI Fix](command:editor.action.quickFix)\n\n---\n\n`);
+          const finding = describeFinding(d.message);
+          md.appendMarkdown('**').appendText(finding.message).appendMarkdown('**\n\n');
+          md.appendText([tierLabel, code, finding.isAI ? 'AI suggestion' : ''].filter(Boolean).join(' · '));
+          if (finding.explanation) {
+            md.appendMarkdown('\n\n**Why it matters**  \n').appendText(finding.explanation);
+          }
+          if (finding.fix) {
+            md.appendMarkdown('\n\n**How to fix it**  \n').appendText(finding.fix);
+          }
+          if (document.fileName.endsWith('.py')) {
+            md.appendMarkdown('\n\n[Show available fixes](command:editor.action.quickFix)');
+          }
+          md.appendMarkdown('\n\n---\n\n');
         }
 
+        // Keep escaped message text safe while allowing narrow hovers to wrap.
+        md.value = md.value.replace(/&nbsp;/g, ' ');
         return new vscode.Hover(md);
       },
     }
@@ -321,9 +340,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       }
 
       const items: HudItem[] = [
+        { label: '$(settings-gear) Choose environment', description: environment(),
+          action: () => vscode.commands.executeCommand('sentinel.environment') },
         {
           label: '$(sparkle) Run AI Deep Scan',
-          description: 'Analyze active file with configured LLM/CLI',
+          description: 'Check this file using your selected AI provider',
           action: () => vscode.commands.executeCommand('sentinel.runAIDeepScan'),
         },
         {
@@ -349,8 +370,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
           const code = typeof d.code === 'string' ? d.code : String(d.code ?? 'SENTINEL');
           const icon = d.severity === vscode.DiagnosticSeverity.Error ? '$(error)' : '$(warning)';
           items.push({
-            label: `${icon} ${code} (Line ${d.range.start.line + 1})`,
-            description: d.message,
+            label: `${icon} ${describeFinding(d.message).message}`,
+            description: `Line ${d.range.start.line + 1} · ${code}`,
             action: () => {
               const pos = new vscode.Position(d.range.start.line, d.range.start.character);
               editor.selection = new vscode.Selection(pos, pos);
@@ -439,6 +460,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       if (event.document === vscode.window.activeTextEditor?.document && event.contentChanges.length) flagsViewProvider?.refresh(350);
     }),
     vscode.workspace.onDidChangeConfiguration(event => {
+      if (event.affectsConfiguration('sentinel.environment')) {
+        resetPreview();
+        updateFlagsUI();
+        void vscode.commands.executeCommand('sentinel.restartServer');
+      }
       if (event.affectsConfiguration('sentinel.ai')) {
         flagsViewProvider?.setAIScanState({status:'idle'});
         isScanningAI = false;

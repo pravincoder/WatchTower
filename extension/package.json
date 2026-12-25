@@ -1,8 +1,8 @@
 {
   "name": "code-watch-tower",
   "displayName": "Code Watchtower",
-  "description": "Local-first AST security, AI hygiene, and ML leakage linter powered by Tree-sitter and Go.",
-  "version": "0.3.1",
+  "description": "Local checks for common mistakes and exposed keys in Python, JavaScript, TypeScript, JSX and TSX, with optional AI review for Python.",
+  "version": "0.5.1",
   "publisher": "pravincoder",
   "license": "MIT",
   "icon": "resources/watchtower-logo.png",
@@ -33,6 +33,10 @@
   "main": "./out/extension.js",
   "contributes": {
     "commands": [
+      {
+        "command": "sentinel.environment",
+        "title": "Watchtower: Choose Environment"
+      },
       {
         "command": "sentinel.reviewChanges",
         "title": "Watchtower: Review Git Changes"
@@ -79,7 +83,7 @@
       "editor/title": [
         {
           "command": "sentinel.toggleFloatingControl",
-          "when": "resourceLangId == python || resourceFilename =~ /^\\.env/",
+          "when": "resourceLangId == python || resourceLangId =~ /^(javascript|typescript)(react)?$/ || resourceFilename =~ /^\\.env/",
           "group": "navigation@1"
         }
       ],
@@ -127,6 +131,16 @@
     "configuration": {
       "title": "Watchtower",
       "properties": {
+        "sentinel.environment": {
+          "type": "string",
+          "scope": "window",
+          "enum": [
+            "development",
+            "production"
+          ],
+          "default": "development",
+          "description": "Choose local checks for this workspace. Production adds deployment checks. This does not change how your app runs."
+        },
         "sentinel.enabled": {
           "type": "boolean",
           "default": true,

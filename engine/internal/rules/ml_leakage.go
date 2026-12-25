@@ -97,7 +97,7 @@ func (r *MLLeakageRule) checkScope(scopeNode *sitter.Node, pf *parser.ParsedFile
 				Severity:    model.SeverityWarn,
 				FilePath:    pf.Path,
 				Range:       nodeRange(fc.node),
-				Message:     fmt.Sprintf("Potential ML data leakage: .%s() called before train_test_split() in the same scope", fc.name),
+				Message:     fmt.Sprintf(".%s() runs before the train/test split\nIf this step learns from the test data, your model can score better than it will on new data.\nSplit the data first. Fit on the training set only, then use transform() on the test set.", fc.name),
 				CodeSnippet: nodeSnippet(fc.node, pf.Source),
 			})
 		}

@@ -65,8 +65,13 @@ exports.run = async () => {
     );
     record(
       'Hover explains finding',
-      hover.some((h) => h.contents.some((c) => (c.value || String(c)).includes('Why it matters'))),
-      JSON.stringify(hover).slice(0, 250),
+      hover.some((h) => h.contents.some((c) => {
+        // appendText escapes Markdown characters in the raw hover value.
+        const text = (c.value || String(c)).replace(/\\([_()])/g, '$1');
+        return ['torch.load() may run code', 'Why it matters', 'How to fix it', 'weights_only=True']
+          .every((part) => text.includes(part));
+      })),
+      hover.flatMap(h => h.contents.map(c => c.value || String(c))).join(' ').slice(0, 650),
     );
     const actions = await vs.commands.executeCommand(
       'vscode.executeCodeActionProvider',
@@ -132,6 +137,41 @@ exports.run = async () => {
       const r = await command(key);
       record(key, r?.files === 1 && r?.symbols === 1, JSON.stringify(r));
     }
+    const modePath = path.join(__dirname, 'vscode-project', 'client.ts');
+    fs.writeFileSync(modePath, "fetch('http://localhost:3000/api'); const n = x === NaN;");
+    const modeDoc = await vs.workspace.openTextDocument(modePath);
+    await vs.window.showTextDocument(modeDoc);
+    const has = id => vs.languages.getDiagnostics(modeDoc.uri).some(d => d.code === id);
+    const dev = () => has('JS-003') && !has('DEP-001');
+    const prod = () => has('JS-003') && has('DEP-001');
+    record('Development default', await until(dev));
+    await command('environment', 'preview');
+    record('Temporary production preview', await until(prod) && vs.workspace.getConfiguration('sentinel').get('environment') === 'development');
+    await command('environment', 'preview');
+    record('End preview restores development', await until(dev));
+    await command('environment', 'production');
+    record('Saved production mode', await until(prod) && vs.workspace.getConfiguration('sentinel').inspect('environment').workspaceValue === 'production');
+    for (const suffix of ['js', 'tsx']) {
+      const file = path.join(__dirname, 'vscode-project', 'check.' + suffix);
+      fs.writeFileSync(file, 'debugger;');
+      const script = await vs.workspace.openTextDocument(file);
+      const view = await vs.window.showTextDocument(script);
+      const flagged = () => vs.languages.getDiagnostics(script.uri).some(d => d.code === 'JS-001');
+      const detected = await until(flagged);
+      await view.edit(edit => edit.replace(script.lineAt(0).range, 'const ok = true;'));
+      record(suffix + ' live diagnostics', detected && await until(() => !flagged()));
+    }
+    const project = path.join(__dirname, 'vscode-project');
+    const envFile = path.join(project, '.env');
+    const ignore = path.join(project, '.gitignore');
+    fs.appendFileSync(ignore, '!.env\n');
+    fs.writeFileSync(envFile, 'TOKEN=dummy\n');
+    const envDoc = await vs.workspace.openTextDocument(envFile);
+    await vs.window.showTextDocument(envDoc);
+    const envFlags = () => vs.languages.getDiagnostics(envDoc.uri).filter(d => d.code === 'SEC-001');
+    const warned = await until(() => envFlags().some(d => d.severity === vs.DiagnosticSeverity.Warning));
+    fs.appendFileSync(ignore, '.env\n');
+    record('Ignoring an open environment file clears the warning', warned && await until(() => envFlags().length === 0));
   } finally {
     srv.close();
     fs.writeFileSync(__dirname + '/results/vscode-complete.txt', rows.length + ' executed');

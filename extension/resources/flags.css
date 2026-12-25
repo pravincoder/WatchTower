@@ -55,3 +55,9 @@ aside {margin-top:18px;padding:12px}
 @media(max-width:260px){#summary{padding:7px;gap:5px}.line{flex-wrap:wrap}}
 nav {display:flex;gap:5px;margin-top:12px;flex-wrap:wrap}
 nav button {flex:1 0 auto;border-color:var(--edge);color:var(--accent);font-size:12px}
+#environment {margin-top:14px}
+#modes {display:grid;grid-template-columns:1fr 1fr;gap:3px;padding:3px;border:1px solid var(--edge);border-radius:9px;margin-top:6px}
+#modes button {font-weight:500;padding:5px 2px}
+#modes [aria-pressed=true] {background:var(--vscode-button-background);color:var(--vscode-button-foreground)}
+#guidance {font-size:12px;margin:6px 0 0}
+#environment .line {flex-wrap:wrap}

@@ -1,6 +1,28 @@
-# Watchtower (`code-assist`)
+# Watchtower for VS Code
 
-Deterministic, local-first AST security and AI/ML hygiene static analysis engine written in Go using [Tree-sitter](https://tree-sitter.github.io/tree-sitter/), paired with the **Watchtower** VS Code extension.
+Catch common mistakes while you type in Python, JavaScript, TypeScript, JSX and TSX. Open a finding to see **why it matters** and **how to fix it**.
+
+1. Open a project and select **Watchtower** in the Activity Bar.
+2. Keep **Development** for everyday work. Select **Preview production** before a release or **Production** to remember it for this workspace.
+3. Select a finding and choose **Go to line**. Correct the code and check that the warning clears.
+
+| Development · everyday checks | Production · adds deployment checks |
+| --- | --- |
+| ![Development sidebar](extension/resources/development.png) | ![Production sidebar with a localhost warning](extension/resources/production.png) |
+
+The same file has one warning in Development and two in Production. Both modes flag the empty error handler. Production also flags the API address pointing to the visitor’s own computer.
+
+**Privacy** · Local checks need no account. Python AI Deep Scan defaults to on save and may send code to the selected provider. Choose `manual` or `off` in `sentinel.ai.deepScan` before saving sensitive files. Changing the environment only changes local checks.
+
+| Task | Where to look |
+| --- | --- |
+| See current mode | Status bar · DEV, PROD or PROD* for temporary preview |
+| Check a release | Preview production → review findings → End preview |
+| Find a warning | Filter by file or severity, or press / to search |
+| Review saved Python changes | Review changes or Change impact in a trusted Git workspace |
+| Configure optional AI | Watchtower: Configure AI Provider & Model |
+
+[Environment guide](docs/environments.md) · [Settings and troubleshooting](extension/README.md) · [Git review](docs/change-review.md) · [Release testing](docs/release-testing.md)
 
 ## Repository Structure
 
@@ -11,11 +33,11 @@ code-assist/
 └── testdata/    # Vulnerable and clean Python fixtures for rule verification
 ```
 
-## Implemented Rules
+## Security and ML rules
 
 | Rule ID | Category | Severity | Description |
 | --- | --- | --- | --- |
-| `SEC-001` | `SECURITY` | `CRITICAL` | Exposed `.env*` files, hardcoded token prefixes (`sk-`, `ghp_`, `AKIA`), and high-entropy secrets (`> 4.5`) |
+| `SEC-001` | `SECURITY` | `WARN` / `ERROR` / `CRITICAL` | Unignored or tracked .env files, possible credentials in shared templates, hardcoded token prefixes (`sk-`, `ghp_`, `AKIA`), and high-entropy secrets (`> 4.5`) |
 | `SEC-002` | `SECURITY` | `CRITICAL` | Unsafe deserialization via `pickle.load`/`loads`, `joblib.load`, or `torch.load` without `weights_only=True` |
 | `SEC-003` | `SECURITY` | `ERROR` | Potential SQL injection in `.execute()` / `.executemany()` via f-string interpolation or `+` concatenation |
 | `AI-001` | `AI_HYGIENE` | `ERROR` | Prompt injection risk from f-string interpolation into `system_prompt` or `"role": "system"` prompts |

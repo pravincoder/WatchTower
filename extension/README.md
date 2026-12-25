@@ -1,6 +1,38 @@
-# Watchtower — Python Security, AI Hygiene & ML Linter
+# Watchtower for VS Code
 
-**Watchtower** is a fast, local-first static analysis and AI-assisted security extension for Python and `.env` files, powered by a Go + Tree-sitter AST engine and an optional hybrid AI/LLM deep audit.
+Catch common mistakes while you type in Python, JavaScript, TypeScript, JSX and TSX. Open a finding to see **why it matters** and **how to fix it**.
+
+1. Open a project and select **Watchtower** in the Activity Bar.
+2. Keep **Development** for everyday work. Select **Preview production** before a release or **Production** to remember it for this workspace.
+3. Select a finding and choose **Go to line**. Correct the code and check that the warning clears.
+
+| Development · everyday checks | Production · adds deployment checks |
+| --- | --- |
+| ![Development sidebar](resources/development.png) | ![Production sidebar with a localhost warning](resources/production.png) |
+
+The same file has one warning in Development and two in Production. Both modes flag the empty error handler. Production also flags the API address pointing to the visitor’s own computer.
+
+**Privacy** · Local checks need no account. Python AI Deep Scan defaults to on save and may send code to the selected provider. Choose `manual` or `off` in `sentinel.ai.deepScan` before saving sensitive files. Changing the environment only changes local checks.
+
+| Task | Where to look |
+| --- | --- |
+| See current mode | Status bar · DEV, PROD or PROD* for temporary preview |
+| Check a release | Preview production → review findings → End preview |
+| Find a warning | Filter by file or severity, or press / to search |
+| Review saved Python changes | Review changes or Change impact in a trusted Git workspace |
+| Configure optional AI | Watchtower: Configure AI Provider & Model |
+
+## What the modes check
+
+Both modes check for possible exposed keys, silent failures, personal file paths, incomplete functions and Python requests without timeouts. Production adds checks for localhost API addresses, explicit debug and mock settings, empty API addresses and debugger statements. Existing security checks stay active. A deployment file can prompt a suggestion. Watchtower never changes your application or deploys it.
+
+Use **Watchtower: Choose Environment** to switch. Switching restarts the local engine and refreshes findings. A preview ends when you select **End preview** or reload the window. Common test and development paths skip the extra checks. A clean report cannot verify a live service.
+
+## Files and privacy
+
+For .env files, Watchtower asks Git whether the file is tracked (error), untracked and eligible for staging (warning), or ignored and untracked (no warning). If Git is unavailable or the file is outside a repository, it skips the Git check. Shared templates ending in .example, .sample, .template or .dist are checked separately for possible credentials. These checks cannot tell whether a file was previously pushed.
+
+JavaScript and TypeScript checks cover .js, .jsx, .ts, .tsx, .mjs, .cjs, .mts and .cts. Watchtower flags possible keys in quoted strings, leftover debugger statements, assignments directly inside if conditions and comparisons with NaN. Add `// sentinel-ignore: JS-001` above an intentional debugger statement to hide that warning. Workspace scans skip .min.js bundles. AI scans, automatic fixes and Git review currently support Python only.
 
 ## Desktop compatibility
 
@@ -8,10 +40,10 @@ The universal VSIX includes native engines for Windows, macOS and Linux on x64 a
 
 If you previously set `sentinel.binaryPath` to an engine from another device, reset that setting to use the bundled engine. Check **Output → Watchtower Engine** for the selected platform and file. On Windows, the engine filename is `sentinel.exe`.
 
-## Key Features
+## Python checks and editor tools
 
-- **Instant AST Security & ML Rules (~1ms)**:
-  - `SEC-001` *(Critical)*: Exposed `.env*` files, hardcoded API key prefixes (`sk-`, `ghp_`, `AKIA`), and high-entropy secrets.
+- **Local security and ML checks**:
+  - `SEC-001` *(Critical)*: Possible credentials in templates, hardcoded API key prefixes (`sk-`, `ghp_`, `AKIA`), and high-entropy secrets.
   - `SEC-002` *(Critical)*: Unsafe deserialization (`pickle.load`/`loads`, `joblib.load`, `torch.load` without `weights_only=True`).
   - `SEC-003` *(Error)*: SQL injection via f-strings or `+` concatenation in `.execute()` / `.executemany()`.
   - `AI-001` *(Error)*: Prompt injection risk from f-string interpolation in `system_prompt` or `"role": "system"` messages.
@@ -38,6 +70,7 @@ If you previously set `sentinel.binaryPath` to an engine from another device, re
 
 | Setting | Default | Description |
 | --- | --- | --- |
+| `sentinel.environment` | `development` | Select `production` for deployment checks in this workspace. |
 | `sentinel.enabled` | `true` | Enable or pause real-time Watchtower analysis. |
 | `sentinel.ai.provider` | `"auto"` | `"auto"`, `"openai_compat"`, `"claude-cli"`, `"codex-cli"`, or `"gemini-cli"`. |
 | `sentinel.ai.baseUrl` | `"http://localhost:11434/v1"` | OpenAI-compatible base URL. |

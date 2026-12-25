@@ -4,10 +4,28 @@ from collections import defaultdict
 cases = {}
 
 
+
+
 def case(name, src, expected=""):
     cases[name] = expected.split()
     write("static/" + name, src + "\n")
 
+
+case('web/debug.js', 'debugger;', 'JS-001')
+case('web/check.ts', 'function valid(n: number) { return n === NaN; }', 'JS-003')
+case('web/view.tsx', 'const label = (n: number) => <b>{n !== Number.NaN}</b>;', 'JS-003')
+case('web/view.jsx', 'if (ready = true) render(<App />);', 'JS-002')
+case('web/key.mjs', 'const key = "sk-DUMMY";', 'SEC-001')
+case('web/clean.cjs', '// debugger;\nif (x === 3) console.log("x == NaN");', '')
+case('web/ok.cts', 'const ok: boolean = Number.isNaN(x);', '')
+case('web/ignored.mts', '// sentinel-ignore: JS-001\ndebugger;', '')
+case('web/intent.js', 'if ((match = next())) use(match);', '')
+case('web/ignore-string.ts', 'const s = "// sentinel-ignore";\ndebugger;', 'JS-001')
+case('web/no-python.js', 'pickle.loads(data);', '')
+case('web/vendor.min.js', 'debugger;', '')
+case('editor/literal.py', 'if x is "ok": pass', 'PY-001')
+case('editor/number.py', 'if x is not 0: pass', 'PY-001')
+case('editor/none.py', 'if x is None or x is False: pass', '')
 
 case(
     "billing/sql.py",
@@ -39,10 +57,19 @@ case("accounts/demo.py", 'TOKEN="sk-DUMMY-DO-NOT-USE"', "SEC-001")
 case("accounts/github.py", 'token="ghp_TEST_ONLY_PLACEHOLDER"', "SEC-001")
 case("accounts/aws.py", 'key="AKIA_FAKE_SAMPLE"', "SEC-001")
 case("accounts/env.py", 'import os\nTOKEN=os.getenv("API_KEY")')
+git("static/accounts", "init", "-q")
+write("static/accounts/.gitignore", "!.env\n!.env.local\n")
 case("accounts/.env", "DB_PASSWORD=dummy", "SEC-001")
 case("accounts/.env.local", "TOKEN=dummy", "SEC-001")
 case("accounts/placeholder.py", 'LOCALE="sk-SK"')
 case("accounts/docs.py", "# sk-DUMMY-TOKEN\npass")
+case('accounts/s3_path.py', 'path = f"{KNOWLEDGE_S3_PREFIX}/{folder_path}/"', '')
+case('accounts/jinja_path.py', 'path = "{{KNOWLEDGE_S3_PREFIX}}/{{folder_path}}/"', '')
+case('accounts/nested_path.py', 'path = rf"{config.storage.bucket}/{folder_path.lower()}/"', '')
+case('accounts/dynamic_key.py', 'key = f"sk-{runtime_key}"', '')
+case('accounts/literal_key.py', 'key = f"sk-DUMMY-{suffix}"', 'SEC-001')
+case('accounts/literal_part.py', 'url = f"{base}/abcdefghijklmnopqrstuvwxyz0123456789"', 'SEC-001')
+case('accounts/nested_key.py', 'value = f"{lookup(\'sk-DUMMY\')}"', 'SEC-001')
 case("accounts/entropy.py", 'SECRET="abcdefghijklmnopqrstuvwxyz0123456789"', "SEC-001")
 case("data/pickle.py", "import pickle\nobj=pickle.loads(payload)", "SEC-002")
 case("data/load.py", "import pickle\npickle.load(source)", "SEC-002")
@@ -99,22 +126,41 @@ case(
     'import pickle\npickle.loads(x)\ncursor.execute(f"SELECT {x}")\nsystem_prompt=f"Hi {x}"',
     "SEC-002 SEC-003 AI-001",
 )
+write("static/accounts/ignored/.gitignore", ".env*\n!.env.local\n")
+case('outside/.env', 'DB_PASSWORD=dummy', '')
+case('accounts/ignored/.env', 'TOKEN=dummy', '')
+case('accounts/ignored/.env.local', 'TOKEN=dummy', 'SEC-001')
+case('accounts/.env.staged', 'TOKEN=dummy', 'SEC-001')
+case('accounts/.env.example', 'TOKEN=\nPASSWORD=changeme\nAPI_KEY=your_key_here', '')
+case('accounts/.env.sample', 'export API_KEY="sk-proj-test-only-123456"', 'SEC-001')
+case('accounts/.env.template', 'DB_PASSWORD=${DB_PASSWORD}\nPORT=3000', '')
+case('accounts/.environment', 'KEY=dummy', '')
+case('accounts/.env.development', 'TOKEN=dummy', '')
+case('accounts/space dir/.env', 'TOKEN=dummy', 'SEC-001')
+git("static/accounts", "add", "-f", ".env.staged")
+write("static/accounts/.gitignore", "!.env\n!.env.local\n.env.staged\n.env.development\n")
 write("expectations.json", json.dumps(cases, indent=2, ensure_ascii=False))
 
 
-def scan(folder, binary=BIN):
-    result = sp.run([binary, "scan", "--path", folder], timeout=45, capture_output=True)
+def scan(folder, binary=BIN, *args):
+    result = sp.run([binary, "scan", "--path", folder, *args], timeout=45, capture_output=True)
     assert result.returncode in [0, 1], result.stderr
     return json.loads(result.stdout) or []
 
 
 found = defaultdict(list)
-for x in scan("static"):
+for x in scan("static", BIN, "--environment", "production"):
     found[Path(x["file_path"]).relative_to("static").as_posix()].append(x["rule_id"])
 rows = []
 for name, want in cases.items():
     got = found[name]
     check(rows, name, sorted(got) == sorted(want), f"expected {want}, got {got}")
+write("modes/client.ts", "fetch('http://localhost:3000/api'); debugger;")
+write("modes/service.py", "DEBUG = True\nrequests.get(url)\n")
+for mode, expected in [("development", ["REL-002"]), ("production", ["DEP-001", "DEP-002", "JS-001", "REL-002"])]:
+    args = [] if mode == "development" else ["--environment", mode]
+    actual = sorted(d["rule_id"] for d in scan("modes", BIN, *args))
+    check(rows, mode + " CLI rules", actual == expected, actual)
 save("static", rows)
 rows = []
 for n in range(240):

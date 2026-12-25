@@ -72,7 +72,7 @@ func (r *MLNoGradRule) scanBody(n *sitter.Node, fnName string, inNoGrad bool, pf
 			Severity:    model.SeverityWarn,
 			FilePath:    pf.Path,
 			Range:       nodeRange(n),
-			Message:     fmt.Sprintf("Inference call inside %s() is not wrapped in torch.no_grad() or torch.inference_mode()", fnName),
+			Message:     fmt.Sprintf("%s() may use extra memory for predictions\nPyTorch may track calculations for training even when you only need a prediction.\nIf you don’t need gradients, add @torch.inference_mode() above the function or use a torch.no_grad() block around the model call.", fnName),
 			CodeSnippet: nodeSnippet(n, pf.Source),
 		})
 	}

@@ -149,3 +149,12 @@ func TestTorchArgumentEdits(t *testing.T) {
 		}
 	}
 }
+
+func TestSecretFixPreservesTemplateFields(t *testing.T) {
+	for _, source := range []string{`f"sk-DUMMY-{suffix}"`, `"sk-DUMMY-{{suffix}}"`} {
+		diag := model.LSPDiagnostic{Code: "SEC-001", Range: model.LSPRange{End: model.PositionAt(source, len(source))}}
+		if action := BuildDeterministicFix("file:///app.py", []byte(source), diag); action != nil {
+			t.Errorf("whole-string replacement would remove a template field in %s", source)
+		}
+	}
+}

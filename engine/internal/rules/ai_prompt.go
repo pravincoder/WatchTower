@@ -23,7 +23,7 @@ func (r *AIPromptRule) Evaluate(pf *parser.ParsedFile) ([]model.Diagnostic, erro
 	var diags []model.Diagnostic
 	seen := make(map[uint]bool)
 
-	addDiag := func(node *sitter.Node, msg string) {
+	addDiag := func(node *sitter.Node) {
 		startByte := node.StartByte()
 		if seen[startByte] {
 			return
@@ -35,7 +35,7 @@ func (r *AIPromptRule) Evaluate(pf *parser.ParsedFile) ([]model.Diagnostic, erro
 			Severity:    model.SeverityError,
 			FilePath:    pf.Path,
 			Range:       nodeRange(node),
-			Message:     msg,
+			Message:     "A variable is mixed into the AI’s instructions\nIf a user controls that value, the AI may treat their text as a command.\nKeep the system instructions fixed. Send user input in a separate user message.",
 			CodeSnippet: nodeSnippet(node, pf.Source),
 		})
 	}
@@ -53,7 +53,7 @@ func (r *AIPromptRule) Evaluate(pf *parser.ParsedFile) ([]model.Diagnostic, erro
 		}
 		if strings.Contains(strings.ToLower(varNode.Utf8Text(pf.Source)), "system_prompt") &&
 			hasDescendantKind(strNode, "interpolation") {
-			addDiag(strNode, "Dynamic f-string interpolation into system_prompt variable risks prompt injection")
+			addDiag(strNode)
 		}
 	}); err != nil {
 		return nil, err
@@ -72,7 +72,7 @@ func (r *AIPromptRule) Evaluate(pf *parser.ParsedFile) ([]model.Diagnostic, erro
 		}
 		if stripPythonStringQuotes(keyNode.Utf8Text(pf.Source)) == "system" &&
 			hasDescendantKind(valNode, "interpolation") {
-			addDiag(valNode, "Dynamic f-string interpolation in \"system\" prompt entry risks prompt injection")
+			addDiag(valNode)
 		}
 	}); err != nil {
 		return nil, err
@@ -110,7 +110,7 @@ func (r *AIPromptRule) Evaluate(pf *parser.ParsedFile) ([]model.Diagnostic, erro
 		}
 
 		if hasSystemRole && contentFString != nil {
-			addDiag(contentFString, "Dynamic f-string interpolation inside \"role\": \"system\" prompt risks prompt injection")
+			addDiag(contentFString)
 		}
 	}); err != nil {
 		return nil, err

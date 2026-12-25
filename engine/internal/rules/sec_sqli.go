@@ -101,7 +101,7 @@ func (r *SecSQLiRule) Evaluate(pf *parser.ParsedFile) ([]model.Diagnostic, error
 			Severity:    model.SeverityError,
 			FilePath:    pf.Path,
 			Range:       nodeRange(callNode),
-			Message:     fmt.Sprintf("Potential SQL injection in %s(): avoid f-string interpolation or string concatenation; use parameterized queries", fn),
+			Message:     fmt.Sprintf("Values are mixed into the SQL query\nIf a value comes from a user, it could change what the database reads or updates.\nUse your database driver’s placeholders and pass the values separately to %s().", fn),
 			CodeSnippet: nodeSnippet(callNode, pf.Source),
 		})
 	})

@@ -15,9 +15,20 @@ var skippedDirs = map[string]bool{
 	"__pycache__":  true,
 }
 
-// WalkPythonFiles walks root recursively and returns all .py and .env* file paths,
+func IsScript(name string) bool {
+	switch filepath.Ext(name) {
+	case ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts":
+		return true
+	}
+	return false
+}
+func Supported(name string) bool {
+	return strings.HasSuffix(name, ".py") || strings.HasPrefix(name, ".env") || IsScript(name)
+}
+
+// WalkSourceFiles returns supported files,
 // skipping hidden directories (.git, .venv, .idea, .vscode), node_modules, and __pycache__.
-func WalkPythonFiles(root string) ([]string, error) {
+func WalkSourceFiles(root string) ([]string, error) {
 	var files []string
 
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
@@ -33,7 +44,7 @@ func WalkPythonFiles(root string) ([]string, error) {
 			return nil
 		}
 
-		if strings.HasSuffix(name, ".py") || strings.HasPrefix(name, ".env") {
+		if d.Type().IsRegular() && Supported(name) && !strings.HasSuffix(name, ".min.js") {
 			files = append(files, path)
 		}
 		return nil

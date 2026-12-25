@@ -90,7 +90,7 @@ func buildAnalysisPrompt(filePath, code string) string {
 	return fmt.Sprintf(
 		"Perform a concise dynamic security, AI hygiene, and ML correctness audit on this Python file (%s).\n"+
 			"Focus on logic/dataflow flaws (e.g., SSRF, path traversal, command injection, insecure auth/JWT, unvalidated LLM output execution, subtle ML leakage or race conditions).\n"+
-			"Return ONLY a JSON array of at most 5 objects with keys: \"line\" (1-indexed integer), \"severity\" (\"ERROR\" or \"WARN\"), \"rule_id\" (e.g. \"AI-SEC-001\"), \"message\" (concise explanation + fix hint).\n"+
+			"Return ONLY a JSON array of at most 5 objects with keys: \"line\" (1-indexed integer), \"severity\" (\"ERROR\" or \"WARN\"), \"rule_id\" (e.g. \"AI-SEC-001\"), \"message\" (plain English: a short problem title, the impact and a specific fix, separated by escaped newlines. Avoid jargon).\n"+
 			"If no additional issues exist, return []. No markdown fences or prose.\n\nCode:\n%s",
 		filePath, numbered.String(),
 	)

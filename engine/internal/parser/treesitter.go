@@ -2,12 +2,16 @@ package parser
 
 import (
 	"fmt"
+	"path/filepath"
+
+	js "github.com/tree-sitter/tree-sitter-javascript/bindings/go"
+	ts "github.com/tree-sitter/tree-sitter-typescript/bindings/go"
 
 	sitter "github.com/tree-sitter/go-tree-sitter"
 	python "github.com/tree-sitter/tree-sitter-python/bindings/go"
 )
 
-// ParsedFile holds a parsed Python source file and its Tree-sitter AST.
+// ParsedFile holds a parsed source file and its Tree-sitter AST.
 type ParsedFile struct {
 	Path   string
 	Source []byte
@@ -26,12 +30,26 @@ func (pf *ParsedFile) Close() {
 // ParsePythonFile parses Python source bytes into a ParsedFile.
 // Each call creates its own Parser instance so it is safe to call concurrently.
 func ParsePythonFile(path string, source []byte) (*ParsedFile, error) {
-	lang := sitter.NewLanguage(python.Language())
+	return parse(path, source, sitter.NewLanguage(python.Language()))
+}
+
+func ParseScript(path string, source []byte) (*ParsedFile, error) {
+	lang := js.Language()
+	switch filepath.Ext(path) {
+	case ".ts", ".mts", ".cts":
+		lang = ts.LanguageTypescript()
+	case ".tsx":
+		lang = ts.LanguageTSX()
+	}
+	return parse(path, source, sitter.NewLanguage(lang))
+}
+
+func parse(path string, source []byte, lang *sitter.Language) (*ParsedFile, error) {
 	p := sitter.NewParser()
 	defer p.Close()
 
 	if err := p.SetLanguage(lang); err != nil {
-		return nil, fmt.Errorf("set python language: %w", err)
+		return nil, fmt.Errorf("set parser language: %w", err)
 	}
 
 	tree := p.Parse(source, nil)

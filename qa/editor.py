@@ -161,6 +161,8 @@ fix(
     "SEC-001",
     ["key=os.environ"],
 )
+git("editor", "init", "-q")
+write("editor/.gitignore", "!.env\n")
 fix(".env", "KEY=dummy", "SEC-001", [])
 fix(
     "torch_basic.py",

@@ -155,14 +155,14 @@ func (idx *index) parse(file string, src []byte, c *Change, old bool, r *Report)
 		if c != nil && c.lines[line] {
 			switch n.Kind() {
 			case "ERROR":
-				c.add(line, "Syntax", "Python could not parse this expression. Check the surrounding syntax.")
+				c.add(line, "Syntax", "Python cannot read this line\nThe file may fail to run.\nCheck this line and the one above for missing quotes, brackets or a colon.")
 			case "except_clause":
 				if strings.HasPrefix(strings.TrimSpace(text(n)), "except:") {
-					c.add(line, "Error handling", "A bare except catches interrupts too. Catch the expected exception type.")
+					c.add(line, "Error handling", "This except block catches every error\nIt can hide bugs and even prevent Ctrl+C from stopping the program.\nCatch only the errors you expect, such as ValueError for invalid input.")
 				}
 			case "default_parameter", "typed_default_parameter":
 				if v := n.ChildByFieldName("value"); v != nil && (v.Kind() == "list" || v.Kind() == "dictionary" || v.Kind() == "set") {
-					c.add(line, "Shared default", "This default is reused across calls. Create a fresh collection inside the function.")
+					c.add(line, "Shared default", "Calls to this function share the same default value\nChanges made during one call can affect the next call.\nUse None as the default and create a fresh value inside the function when needed.")
 				}
 			}
 		}
@@ -211,7 +211,7 @@ func (idx *index) finish(r *Report) {
 				continue
 			}
 			other := locations[(i+1)%len(locations)]
-			c.add(loc.Line, "Duplicate body", fmt.Sprintf("Same function body as %s:%d. Check whether these should share an implementation.", other.File, other.Line))
+			c.add(loc.Line, "Duplicate body", fmt.Sprintf("Two functions have the same code\nA fix here may also be needed in %s at line %d.\nIf both functions should always behave the same way, move the shared code into one helper.", other.File, other.Line))
 		}
 	}
 	calls := map[string][]call{}

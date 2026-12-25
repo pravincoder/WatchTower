@@ -35,7 +35,8 @@ func BuildDeterministicFix(uri string, source []byte, diag model.LSPDiagnostic) 
 	edit := model.TextEdit{Range: diag.Range}
 	switch diag.Code {
 	case "SEC-001":
-		if node.Kind() != "string" {
+		// Replacing a whole template would also discard its dynamic fields.
+		if node.Kind() != "string" || strings.Contains(node.Utf8Text(source), "{") {
 			return nil
 		}
 		title = "Replace secret with os.environ.get()"

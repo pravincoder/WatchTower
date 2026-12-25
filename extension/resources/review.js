@@ -36,7 +36,13 @@ function metric(label,count,style) {
 function note(card,file,kind,item) {
   const row = element('div',undefined,'note');
   row.append(element('b',kind,kind==='AI suggestion'?'accent':'warn'),
-    jump(file,item.Line),element('p',item.Message));
+    jump(file,item.Line));
+  const [title,reason,...steps] = item.Message.split(/\r?\n/).filter(Boolean);
+  const heading = element('p');
+  heading.append(element('strong',title));
+  row.append(heading);
+  if (reason) row.append(element('p',reason));
+  if (steps.length) row.append(element('p','How to fix it — '+steps.join(' ')));
   card.append(row);
 }
 function changeCard(change,index) {

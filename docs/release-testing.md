@@ -4,6 +4,17 @@ A regression is behavior that used to work and broke after a change. A failing t
 
 Use the directory containing `engine`, `extension`, `qa` and `scripts` as your working directory. Use a clean checkout for release builds. No command below publishes anything.
 
+## Verify environment changes in 0.5.0
+
+Read the [mode comparison](environments.md) first. The packaged checks exercise the default, preview, ending a preview, and saving Production. They keep a NaN warning visible in both modes to distinguish a working rescan from an engine that stopped.
+
+```bash
+(cd engine && go test ./internal/rules -run TestReadiness -v)
+python3 qa/run.py --only static browser vscode
+```
+
+To refresh the two documentation screenshots, install the QA dependencies and run `WATCHTOWER_BROWSER=chrome node scripts/sidebar-preview.cjs` from the repository root with Chrome and Go available. This renders the actual webview scripts using sample diagnostics from the local engine and a simulated VS Code host. Repackage to include changed screenshots.
+
 ## Start with one experiment
 
 This exercise uses the existing universal installer. It needs Python 3.12+, Git and the VSIX in extension/. Homebrew Python on the development Mac works. Open a terminal at the repository root.
@@ -122,4 +133,29 @@ Add those exact two filenames to the static list in qa/catalog.json. Run `python
 
 ## Coverage boundaries
 
-The standard run has 184 checks, with two additional opt-in local model checks. The original sandbox ran the same bulk workload on two Mac architectures. The repeatable suite runs it on the host architecture and checks that a corrected project rescans cleanly. Treat the new baseline as a separate comparison series. Synthetic provider, CLI and SecretStorage checks do not verify paid account access. The complete default run is intended for macOS and Linux with a desktop. Native Windows jobs use the portable subset. The tests do not certify real-world accuracy, performance on every machine or an absence of bugs.
+The original 0.3.0 baseline has 184 checks, with two additional opt-in local model checks. The original sandbox ran the same bulk workload on two Mac architectures. The repeatable suite runs it on the host architecture and checks that a corrected project rescans cleanly. Treat the new baseline as a separate comparison series. Synthetic provider, CLI and SecretStorage checks do not verify paid account access. The complete default run is intended for macOS and Linux with a desktop. Native Windows jobs use the portable subset. The tests do not certify real-world accuracy, performance on every machine or an absence of bugs.
+
+## Check language support in 0.4.0
+
+Run `python3 qa/run.py --only static vscode` after packaging. The static examples cover Python, JavaScript, TypeScript, JSX, TSX and module extensions. In 0.5.0 the suite switches to Production before checking debugger statements. The VS Code checks open a JavaScript file and a TSX file, then replace a debugger statement without saving. Both diagnostics should clear.
+
+| Try this in a scratch file | Expected result | Edit to try |
+|---|---|---|
+| Python · `if status is "ready": pass` | PY-001 warns about identity | Use `==`. Keep `is None` for a None check. |
+| JavaScript · `debugger;` | JS-001 warns about a pause | Remove the statement. A comment containing the same word should stay clear. |
+| JSX · `if (ready = true) render();` | JS-002 warns about changing a value | Use `if (ready === true)` if you intended to compare. |
+| TypeScript · `const bad = n === NaN;` | JS-003 warns that this test cannot work | Use `Number.isNaN(n)`. |
+
+To isolate a failure, start with `(cd engine && go test -run TestLanguageRouting ./internal/rules)`. If this passes but the packaged static test fails, check the file extension in the workspace walker and the VSIX version. If only the live editor fails, inspect the document selector and the language server's file filter.
+
+## Test Git-aware .env warnings
+
+From the repository root, run the following test. It uses dummy values in a temporary repository and leaves your real Git index alone.
+
+```bash
+(cd engine && go test -v -count=1 -run 'TestEnvironmentTrackingChanges|TestTemplateDoesNotEchoCredentials' ./internal/rules)
+```
+
+The first test follows one file through several states. It starts untracked with a warning. Staging the file and then ignoring it should still give an error. Removing it from the temporary index should clear the error. Removing the ignore rule should bring the warning back. The second test checks the serialized finding for accidental disclosure of the dummy password.
+
+For a real file, run `git ls-files -- .env` in its folder. A printed path means Git tracks it. If nothing prints, `git check-ignore -v -- .env` can show which rule applies. Neither command reports whether someone pushed the file in the past.

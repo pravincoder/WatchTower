@@ -52,6 +52,7 @@ const fs = require('fs');
         code: 'QA-' + i,
         message: i ? 'Example ' + i : '<b id="invalid">text</b>',
         explanation: 'Example explanation',
+        fix: 'Use the safer option.',
       })),
     };
     const send = async (p, data) =>
@@ -84,7 +85,10 @@ const fs = require('fs');
     check(
       'Keep query and expansion on refresh',
       (await p.inputValue('#query')) === 'QA-1' &&
-        (await p.locator('.head[aria-expanded=true]').count()) === 1,
+        (await p.locator('.head[aria-expanded=true]').count()) === 1 &&
+        (await p.getByText('Why it matters').count()) === 1 &&
+        (await p.getByText('How to fix it').count()) === 1 &&
+        (await p.getByText('Use the safer option.').count()) === 1,
     );
     await p.fill('#query', 'no match');
     await p.getByText('Clear filters').click();
@@ -120,6 +124,11 @@ const fs = require('fs');
       await p.evaluate(() => document.documentElement.scrollWidth <= 220),
     );
     await p.screenshot({ path: 'results/sidebar.png' });
+    await send(p, {...data, environment:'development', deploymentHint:true});
+    await p.click('#preview');
+    check('Preview action', await p.evaluate(() => last.type === 'preview'));
+    await send(p, {...data, environment:'production',preview:true});
+    check('Production selector', await p.getAttribute('#production','aria-pressed') === 'true' && await p.textContent('#preview') === 'End preview');
     const r = await page('review', 770);
     const report = JSON.parse(fs.readFileSync('results/git-snapshot.txt'));
     const state = { revision: 1, tab: 'changes', report, root: 'Online Store' };

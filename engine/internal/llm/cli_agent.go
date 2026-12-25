@@ -89,7 +89,7 @@ func (c *CLIAgentClient) runPrompt(ctx context.Context, prompt string) (string, 
 		case runCtx.Err() == context.DeadlineExceeded:
 			return "", fmt.Errorf("%s timed out after %s. Check the connection or try a smaller file", name, timeout)
 		case errors.Is(err, exec.ErrNotFound):
-			return "", fmt.Errorf("Watchtower cannot find %s. Install the %s CLI, then restart the analysis engine. If installed, check its location with 'which %s' in Terminal", name, name, name)
+			return "", fmt.Errorf("Watchtower cannot find %s. Try running '%s' in a terminal. If the command is missing, install it. Then restart VS Code", name, name)
 		case strings.Contains(detail, "not logged in"), strings.Contains(detail, "authenticat"), strings.Contains(detail, "login"), strings.Contains(detail, "401"), strings.Contains(detail, "api key"):
 			return "", fmt.Errorf("%s is not logged in or its credentials expired. Run '%s' in Terminal and sign in, then retry", name, name)
 		case strings.Contains(detail, "quota"), strings.Contains(detail, "429"), strings.Contains(detail, "rate limit"):

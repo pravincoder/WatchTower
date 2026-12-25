@@ -2,6 +2,7 @@ package rules
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -42,6 +43,13 @@ func TestEngineRules(t *testing.T) {
 			found := make(map[string]bool)
 			for _, d := range diags {
 				found[d.RuleID] = true
+				parts := strings.Split(d.Message, "\n")
+				if len(parts) != 3 || parts[0] == "" || parts[1] == "" || parts[2] == "" {
+					t.Errorf("%s needs a title, impact and fix: %q", d.RuleID, d.Message)
+				}
+				if d.RuleID == "SEC-002" && strings.Contains(d.Message, "weights_only") {
+					t.Error("pickle findings must not recommend a PyTorch-only option")
+				}
 			}
 
 			for _, ruleID := range tc.expectedRules {

@@ -42,7 +42,9 @@
     "Breaking changes sorted first",
     "Caller navigation",
     "Narrow impact panel fits",
-    "No page exceptions"
+    "No page exceptions",
+    "Preview action",
+    "Production selector"
   ],
   "bulk": [
     "Native • 241 files including 10,001 lines",
@@ -143,6 +145,31 @@
     "No hosted credential sent to Ollama"
   ],
   "static": [
+    "outside/.env",
+    "accounts/ignored/.env",
+    "accounts/ignored/.env.local",
+    "accounts/.env.staged",
+    "accounts/.env.example",
+    "accounts/.env.sample",
+    "accounts/.env.template",
+    "accounts/.environment",
+    "accounts/.env.development",
+    "accounts/space dir/.env",
+    "web/debug.js",
+    "web/check.ts",
+    "web/view.tsx",
+    "web/view.jsx",
+    "web/key.mjs",
+    "web/clean.cjs",
+    "web/ok.cts",
+    "web/ignored.mts",
+    "web/intent.js",
+    "web/ignore-string.ts",
+    "web/no-python.js",
+    "web/vendor.min.js",
+    "editor/literal.py",
+    "editor/number.py",
+    "editor/none.py",
     "billing/sql.py",
     "billing/bound.py",
     "billing/concatenation.py",
@@ -158,6 +185,13 @@
     "accounts/.env.local",
     "accounts/placeholder.py",
     "accounts/docs.py",
+    "accounts/s3_path.py",
+    "accounts/jinja_path.py",
+    "accounts/nested_path.py",
+    "accounts/dynamic_key.py",
+    "accounts/literal_key.py",
+    "accounts/literal_part.py",
+    "accounts/nested_key.py",
     "accounts/entropy.py",
     "data/pickle.py",
     "data/load.py",
@@ -188,7 +222,9 @@
     "editor/नमस्ते space.py",
     "editor/windows.py",
     "editor/notes.txt",
-    "editor/combined.py"
+    "editor/combined.py",
+    "development CLI rules",
+    "production CLI rules"
   ],
   "vscode": [
     "Installed VSIX activates",
@@ -207,6 +243,13 @@
     "Off skips automatic scan",
     "Off blocks manual scan in VS Code",
     "reviewChanges",
-    "changeImpact"
+    "changeImpact",
+    "js live diagnostics",
+    "tsx live diagnostics",
+    "Ignoring an open environment file clears the warning",
+    "Development default",
+    "Temporary production preview",
+    "End preview restores development",
+    "Saved production mode"
   ]
 }

@@ -35,6 +35,7 @@ type Server struct {
 	engine *rules.Engine
 
 	rootURIs []string
+	envTimer *time.Timer
 
 	mu           sync.Mutex
 	versions     map[string]int
@@ -168,6 +169,17 @@ func (s *Server) handleMessage(msg *RPCMessage) (bool, error) {
 		}
 		return false, nil
 
+	case "workspace/didChangeWatchedFiles":
+		var params struct{ Changes []struct{ URI string } }
+		if err := json.Unmarshal(msg.Params, &params); err != nil {
+			return false, err
+		}
+		var uris []string
+		for _, change := range params.Changes {
+			uris = append(uris, change.URI)
+		}
+		s.environmentChanged(uris)
+		return false, nil
 	case "workspace/didChangeConfiguration":
 		var params DidChangeConfigurationParams
 		if err := json.Unmarshal(msg.Params, &params); err != nil {
@@ -591,7 +603,7 @@ func (s *Server) scanWorkspace(rootURI string) {
 		return
 	}
 
-	files, err := walker.WalkPythonFiles(rootPath)
+	files, err := walker.WalkSourceFiles(rootPath)
 	if err != nil {
 		log.Printf("workspace walk failed for %q: %v", rootPath, err)
 		return
@@ -638,7 +650,7 @@ func (s *Server) analyzeDocument(uri, text string) {
 	}
 
 	base := filepath.Base(path)
-	if !strings.HasSuffix(base, ".py") && !strings.HasPrefix(base, ".env") {
+	if !walker.Supported(base) {
 		return
 	}
 

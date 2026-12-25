@@ -1,3 +1,4 @@
+import { deploymentHint, environment, preview } from './environment';
 import * as vscode from 'vscode';
 
 export interface FlagItem {
@@ -10,6 +11,7 @@ export interface FlagItem {
   column: number;
   message: string;
   explanation: string;
+  fix?: string;
   isAI: boolean;
 }
 
@@ -21,23 +23,18 @@ export interface AIScanState {
   message?: string;
 }
 
-const RULE_EXPLANATIONS: Record<string, string> = {
-  'SEC-001': 'Exposed secrets or .env files can be harvested from source control. Move credentials to environment variables.',
-  'SEC-002': 'Untrusted pickle/joblib/torch.load deserialization can execute arbitrary code. Use JSON or pass weights_only=True.',
-  'SEC-003': 'Interpolating or concatenating user input into SQL queries enables SQL injection. Use parameterized queries.',
-  'AI-001': 'Interpolating untrusted input into system prompts allows attackers to override model instructions (prompt injection).',
-  'ML-001': 'Fitting scalers/encoders before train_test_split leaks validation statistics into training (data leakage).',
-  'ML-002': 'Running PyTorch inference without torch.no_grad() or @torch.inference_mode() wastes memory and compute.',
-};
-
-export function getRuleExplanation(code: string, message: string): string {
-  if (RULE_EXPLANATIONS[code]) {
-    return RULE_EXPLANATIONS[code];
-  }
-  if (message.startsWith('[AI Audit]')) {
-    return 'Detected dynamically by the Sentinel AI/LLM deep audit. Review the dataflow and apply a targeted fix.';
-  }
-  return 'Review this finding in the Problems panel or trigger Quick Fix (Cmd+.) for automated remediation.';
+// The first line also serves as the title in VS Code's Problems view.
+// Preserve single-line messages from older engines and third-party models.
+export function describeFinding(raw: string) {
+  const isAI = raw.startsWith('[AI Audit]');
+  const lines = raw.replace(/^\[AI Audit\]\s*/, '').trim().split(/\r?\n/).filter(Boolean);
+  const [message, reason, ...steps] = lines;
+  return {
+    message: message || 'Check the highlighted code',
+    explanation: reason || (isAI ? 'AI flagged this line. Check the surrounding code before applying a change.' : ''),
+    fix: steps.join(' '),
+    isAI
+  };
 }
 
 export class SentinelFlagsViewProvider implements vscode.WebviewViewProvider {
@@ -64,8 +61,7 @@ export class SentinelFlagsViewProvider implements vscode.WebviewViewProvider {
         uri: key, fileName: vscode.workspace.asRelativePath(uri), isActive: false,
         tier: d.severity === vscode.DiagnosticSeverity.Error ? 'red' : 'yellow',
         code, line: d.range.start.line, column: d.range.start.character,
-        message: d.message, explanation: getRuleExplanation(code, d.message),
-        isAI: d.message.startsWith('[AI Audit]')
+        ...describeFinding(d.message)
       });
     }
     if (rows.length) this.files.set(key, rows);
@@ -110,6 +106,9 @@ export class SentinelFlagsViewProvider implements vscode.WebviewViewProvider {
     web.onDidReceiveMessage(async msg => {
       if (view !== this.view) return;
       switch (msg.type) {
+        case 'development':
+        case 'production':
+        case 'preview': return vscode.commands.executeCommand('sentinel.environment', msg.type);
         case 'impact': return vscode.commands.executeCommand('sentinel.changeImpact');
         case 'review': return vscode.commands.executeCommand('sentinel.reviewChanges');
         case 'ready': return this.refresh();
@@ -169,7 +168,7 @@ export class SentinelFlagsViewProvider implements vscode.WebviewViewProvider {
           const match = /^\s*#\s*sentinel-ignore\b(.*)/.exec(doc.lineAt(line).text);
           if (match) ignored.push({
             uri: doc.uri.toString(), fileName: vscode.workspace.asRelativePath(doc.uri), isActive: true,
-            line, column: 0, tier: 'gray', code: 'INLINE', message: 'Ignore directive' + match[1],
+            line, column: 0, tier: 'gray', code: 'INLINE', message: 'Checks are skipped on the next line' + match[1],
             explanation: 'Remove the comment to restore checks on the next line.', isAI: false
           });
         }
@@ -181,7 +180,7 @@ export class SentinelFlagsViewProvider implements vscode.WebviewViewProvider {
     this.snapshot = rows.sort((a,b) => order[a.tier]-order[b.tier] || Number(b.isActive)-Number(a.isActive)
       || a.fileName.localeCompare(b.fileName) || a.line-b.line);
     void this.view.webview.postMessage({
-      revision: ++this.revision, rows, enabled, running: this.running(), uri, python,
+      revision: ++this.revision, environment: environment(), preview, deploymentHint, rows, enabled, running: this.running(), uri, python,
       file: doc?.uri.path.split('/').pop(), scan: uri && this.scans.get(uri),
       provider: cfg.get('ai.provider', 'auto'), mode: cfg.get('ai.deepScan', 'onSave')
     });

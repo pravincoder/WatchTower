@@ -1,9 +1,9 @@
 package rules
 
 import (
-	"fmt"
 	"math"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/pravincoder/sentinel-vscode/engine/internal/model"
@@ -22,21 +22,8 @@ var knownSecretPrefixes = []string{"sk-", "ghp_", "AKIA"}
 
 func (r *SecSecretsRule) Evaluate(pf *parser.ParsedFile) ([]model.Diagnostic, error) {
 	base := filepath.Base(pf.Path)
-	if strings.HasPrefix(base, ".env") {
-		return []model.Diagnostic{
-			{
-				RuleID:   r.ID(),
-				Category: model.CategorySecurity,
-				Severity: model.SeverityCritical,
-				FilePath: pf.Path,
-				Range: model.Range{
-					Start: model.Position{Line: 0, Column: 0},
-					End:   model.Position{Line: 0, Column: 0},
-				},
-				Message:     fmt.Sprintf("Environment file %q may contain hardcoded secrets and should not be committed or exposed", base),
-				CodeSnippet: base,
-			},
-		}, nil
+	if base == ".env" || strings.HasPrefix(base, ".env.") {
+		return environmentFindings(pf), nil
 	}
 
 	if pf.Tree == nil {
@@ -51,25 +38,7 @@ func (r *SecSecretsRule) Evaluate(pf *parser.ParsedFile) ([]model.Diagnostic, er
 			return
 		}
 
-		val := stripPythonStringQuotes(node.Utf8Text(pf.Source))
-		if val == "" || isSlovakLocale(val) {
-			return
-		}
-
-		reason := ""
-		for _, prefix := range knownSecretPrefixes {
-			if strings.HasPrefix(val, prefix) {
-				reason = fmt.Sprintf("Hardcoded secret matching prefix %q detected", prefix)
-				break
-			}
-		}
-
-		if reason == "" && len(val) >= 20 && !strings.ContainsAny(val, " \t\r\n") {
-			if entropy := shannonEntropy(val); entropy > 4.5 {
-				reason = fmt.Sprintf("High-entropy string literal (entropy %.2f) may be a hardcoded secret", entropy)
-			}
-		}
-
+		reason := secretReason(node, pf.Source)
 		if reason != "" {
 			diags = append(diags, model.Diagnostic{
 				RuleID:      r.ID(),
@@ -87,6 +56,45 @@ func (r *SecSecretsRule) Evaluate(pf *parser.ParsedFile) ([]model.Diagnostic, er
 	}
 
 	return diags, nil
+}
+
+// Jinja-style substitutions inside ordinary strings are plain text to Tree-sitter.
+var templateField = regexp.MustCompile(`\{\{\s*[a-zA-Z_][a-zA-Z_0-9.]*\s*\}\}`)
+
+func secretReason(node *sitter.Node, src []byte) string {
+	// Never join text across substitutions. The expression itself is code, and
+	// the string query visits any quoted literals inside it independently.
+	var parts []string
+	dynamic := false
+	for i := uint(0); i < node.NamedChildCount(); i++ {
+		child := node.NamedChild(i)
+		switch child.Kind() {
+		case "interpolation":
+			dynamic = true
+		case "string_content":
+			parts = append(parts, child.Utf8Text(src))
+		}
+	}
+	if !dynamic {
+		parts = []string{stripPythonStringQuotes(node.Utf8Text(src))}
+	}
+	for _, part := range parts {
+		fields := templateField.Split(part, -1)
+		for _, val := range fields {
+			if val == "" || isSlovakLocale(val) {
+				continue
+			}
+			for _, prefix := range knownSecretPrefixes {
+				if strings.HasPrefix(val, prefix) && (!(dynamic || len(fields) > 1) || len(val) > len(prefix)) {
+					return "This looks like an API key in your code\nAnyone who can read the code could use the key.\nIf it is real, move it to an environment variable. Replace the key if you already shared it."
+				}
+			}
+			if len(val) >= 20 && !strings.ContainsAny(val, " \t\r\n") && shannonEntropy(val) > 4.5 {
+				return "This value may be a secret\nThe mix of characters looks like a generated password or token. It could also be a public ID.\nCheck what the value is used for. If it grants access, read it from an environment variable."
+			}
+		}
+	}
+	return ""
 }
 
 func shannonEntropy(s string) float64 {

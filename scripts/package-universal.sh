@@ -11,9 +11,10 @@ for (const target of supportedTargets) {
 }
 JS
 vsix="code-watch-tower-$(node -p "require('./package.json').version").vsix"
+images="https://raw.githubusercontent.com/pravincoder/WatchTower/main/extension/"
 if [[ -n "${VSCE:-}" ]]; then
-  "$VSCE" package --out "$vsix"
+  "$VSCE" package --baseImagesUrl "$images" --out "$vsix"
 else
-  npx --yes @vscode/vsce@4.1.1 package --out "$vsix"
+  npx --yes @vscode/vsce@4.1.1 package --baseImagesUrl "$images" --out "$vsix"
 fi
 python3 ../scripts/check-package.py "$vsix" "$(node -p "process.platform+'-'+process.arch")"

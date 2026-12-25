@@ -56,6 +56,7 @@ func runServe() int {
 
 func runScan(args []string) int {
 	scanCmd := flag.NewFlagSet("scan", flag.ContinueOnError)
+	mode := scanCmd.String("environment", "development", "development or production")
 	pathFlag := scanCmd.String("path", ".", "Directory or workspace path to scan")
 	formatFlag := scanCmd.String("format", "json", "Output format: json or text")
 
@@ -68,13 +69,17 @@ func runScan(args []string) int {
 		return 2
 	}
 
-	files, err := walker.WalkPythonFiles(*pathFlag)
+	files, err := walker.WalkSourceFiles(*pathFlag)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error walking path %q: %v\n", *pathFlag, err)
 		return 2
 	}
 
-	eng := rules.NewDefaultEngine()
+	if *mode != "development" && *mode != "production" {
+		fmt.Fprintln(os.Stderr, "Choose development or production")
+		return 2
+	}
+	eng := rules.NewEnvironmentEngine(*mode)
 	diags, err := eng.ScanFiles(files)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error scanning files: %v\n", err)
